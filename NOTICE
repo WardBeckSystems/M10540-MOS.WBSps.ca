@@ -1,0 +1,21 @@
+Ward-Beck Systems software
+Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio).
+
+Licensed under the Apache License, Version 2.0 (see LICENSE, or http://www.apache.org/licenses/LICENSE-2.0).
+
+Ward-Beck Systems and Ward-Beck are trademarks (Ward-Beck.com - Ward-Beck.ca). The license grants no permission to use
+these trade names or marks except as needed to describe the origin of the work (Apache License 2.0, section 6).
+
+Open Sound Control
+------------------
+This module implements Open Sound Control 1.0 and 1.1 from their specification at opensoundcontrol.org. Its tests use
+the byte examples of "Examples Supporting the OpenSoundControl 1.0 Spec" (Matt Wright, 2002).
+
+  Title:   The OpenSoundControl 1.0 Specification, its Examples, and the OSC 1.1 paper (Freed, Schmeder, NIME 2009)
+  Author:  Contributors to opensoundcontrol.org (https://opensoundcontrol.org/contributors.html)
+  Source:  https://github.com/CNMAT/OpenSoundControl.org (kept here, unchanged, as the submodule
+           spec/OpenSoundControl.org)
+  License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+
+OSC itself is open: nobody has to pay a fee or get permission to use it (opensoundcontrol.org/license.html).
+No code of any other OSC implementation is in this repo.

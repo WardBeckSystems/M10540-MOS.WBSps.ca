@@ -1,0 +1,125 @@
+{
+  "modules": [
+    {
+      "model": "M10540",
+      "name": "MOS Link",
+      "foot": "MOS LINK",
+      "does": "THE TAP A MOS DEVICE AND A NEWSROOM SYSTEM",
+      "view": "discovery",
+      "archive": null,
+      "from": null,
+      "core": {
+        "repo": "WardBeckSystems/M10540-MOS.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-mos"
+      },
+      "engine": {
+        "plugin": "mos",
+        "device": "device"
+      },
+      "io": {
+        "in": "data",
+        "out": "data"
+      },
+      "guide": [
+        "WATCH the ports: TCP 10540 · 10541 · 10542 and the WEBSOCKET 10543.",
+        "TYPE the MOS ID and the NCS ID of this TAP.",
+        "PUSH KEEP IDS.",
+        "TYPE HOST and ITS ID of a MOS device or a newsroom system.",
+        "PUSH ADD.",
+        "WATCH its lamps light: LOWER, UPPER, QUERY."
+      ]
+    },
+    {
+      "model": "M10540",
+      "name": "MOS Running Orders",
+      "foot": "RUNNING ORDERS",
+      "does": "THE RUNDOWNS, BOTH WAYS",
+      "view": "discovery",
+      "archive": null,
+      "from": null,
+      "core": {
+        "repo": "WardBeckSystems/M10540-MOS.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-mos"
+      },
+      "engine": {
+        "plugin": "mos",
+        "device": "device"
+      },
+      "io": {
+        "in": "data",
+        "out": "data"
+      },
+      "guide": [
+        "WATCH FROM NEWSROOMS fill when a newsroom system sends its running order.",
+        "TYPE a NEW ORDER ID.",
+        "PUSH MAKE.",
+        "PICK a MOS device in TO.",
+        "PUSH SEND.",
+        "PICK an item.",
+        "PUSH CUE, READY, PLAY or STOP.",
+        "WATCH its status come back."
+      ]
+    },
+    {
+      "model": "M10540",
+      "name": "MOS Objects",
+      "foot": "OBJECTS",
+      "does": "THE TAP'S OBJECTS AND THE DEVICES'",
+      "view": "discovery",
+      "archive": null,
+      "from": null,
+      "core": {
+        "repo": "WardBeckSystems/M10540-MOS.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-mos"
+      },
+      "engine": {
+        "plugin": "mos",
+        "device": "device"
+      },
+      "io": {
+        "in": "data",
+        "out": "data"
+      },
+      "guide": [
+        "TYPE a SLUG.",
+        "PUSH MAKE.",
+        "WATCH each newsroom system get it.",
+        "PICK a MOS device in ASK.",
+        "PUSH ALL.",
+        "WATCH FROM MOS DEVICES fill."
+      ]
+    },
+    {
+      "model": "M10540",
+      "name": "MOS Monitor",
+      "foot": "MONITOR",
+      "does": "EVERY MOS MESSAGE, IN AND OUT",
+      "view": "discovery",
+      "archive": null,
+      "from": null,
+      "core": {
+        "repo": "WardBeckSystems/M10540-MOS.WBSps.ca",
+        "path": "rust/src",
+        "crate": "wbs-mos"
+      },
+      "engine": {
+        "plugin": "mos",
+        "device": "device"
+      },
+      "io": {
+        "in": "data",
+        "out": "none"
+      },
+      "guide": [
+        "WATCH a new IN line.",
+        "WATCH the OUT line with the answer.",
+        "PICK a line.",
+        "WATCH its whole message.",
+        "PUSH PAUSE to hold the lines."
+      ]
+    }
+  ]
+}

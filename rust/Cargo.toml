@@ -1,0 +1,22 @@
+[package]
+name = "wbs-mos"
+description = "MOS (the XTM's CONTROL → MOS, model M10540): the Media Object Server protocol 2.8.5 and 4.0 both ways — the Tap a MOS device to newsroom systems (running orders, profiles 0-7) and a newsroom system to MOS devices, on TCP :10540/:10541/:10542 (UCS-2) and the 4.0 WebSocket :10543"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+name = "wbs_mos"
+
+[dependencies]
+serde_json.workspace = true
+tungstenite.workspace = true
+wbs-common.workspace = true
+wbs-log.workspace = true
+wbs-plugin.workspace = true
+wbs-sdp.workspace = true
+
+[build-dependencies]
+wbs-plugin-build.workspace = true

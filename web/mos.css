@@ -1,0 +1,47 @@
+/*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
+/* MOS in CONTROL (MOS.WBSps.ca/web): the MOS LINK, RUNNING ORDERS, OBJECTS and MONITOR modules, laid out as the OSC
+   ones, the lists on the paper strip the SNMP tree uses, theme tokens */
+.mos-bay { display: flex; flex: none; }
+.routing-unit .mos-bay { display: contents; }
+.dv-m498.mos-link, .dv-m498.mos-orders, .dv-m498.mos-objects { width: 320px; }
+.dv-m498.mos-mon { width: 380px; }
+.mos-mod { color: var(--wbs-ink, #e6eaee); }
+.mos-card { display: flex; flex-direction: column; gap: 7px; flex: 1 1 auto; min-height: 0; overflow: auto; font-size: 0.72rem; padding: 0 10px; box-sizing: border-box; }
+.mos-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mos-keys .dv-key { padding: 8px 10px; min-height: 36px; font-size: 0.8rem; flex: 1 1 auto; }
+.mos-keys.mos-off { opacity: 0.4; }
+.mos-state, .mos-head { font: 700 0.72rem ui-monospace, monospace; letter-spacing: 0.04em; opacity: 0.9; overflow-wrap: anywhere; }
+.mos-counts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px 6px; font: 700 0.62rem ui-monospace, monospace; }
+.mos-counts b { display: block; font-size: 0.95rem; }
+.mos-field { display: flex; flex-direction: column; gap: 2px; font: 700 0.66rem ui-monospace, monospace; letter-spacing: 0.04em; min-width: 0; }
+.mos-field input, .mos-field select { font: 600 0.82rem ui-monospace, monospace; padding: 6px; min-height: 34px; box-sizing: border-box; width: 100%;
+  background: var(--wbs-strip, #f4f1e6); color: var(--wbs-strip-ink, #111); border: 1px solid var(--wbs-strip-edge, #9a968a); border-radius: 2px; }
+.mos-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.mos-peers, .mos-list { font-size: 0.7rem; min-height: 2.5em; max-height: 11em; }
+.mos-order { font-size: 0.7rem; min-height: 3em; max-height: 16em; }
+.mos-strip { font-size: 0.7rem; flex: 1 1 auto; min-height: 0; }
+.mos-r { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 6px; align-items: center; padding: 2px 0; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); }
+.mos-r .dv-x { min-width: 26px; min-height: 26px; }
+.mos-r .dv-x:not(:hover) { color: var(--wbs-strip-ink, #111); border-color: var(--wbs-strip-edge, #9a968a); }
+.mos-pick, .mos-item, .mos-m { cursor: pointer; }
+.mos-on { background: var(--wbs-strip-rule, #d2cdbd); }
+.mos-story .mos-a { text-transform: uppercase; }
+.mos-item .mos-a { padding-left: 1em; font-weight: 600; }
+.mos-none { display: block; color: var(--wbs-strip-sub, #444); }
+.mos-a { font-weight: 800; overflow-wrap: anywhere; }
+.mos-status { font-weight: 800; }
+.mos-play { color: #b42318; }
+.mos-ready, .mos-cue { color: #0b7a3e; }
+/* a lamp for each link of a peer: lit while connected, red after an error */
+.mos-lamp { display: inline-block; width: 7px; height: 7px; margin-left: 3px; border-radius: 50%; background: var(--wbs-strip-edge, #9a968a); vertical-align: middle; }
+.mos-lamp.mos-up { background: #16a34a; }
+.mos-lamp.mos-down { background: #dc2626; }
+.mos-m { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 0 5px; padding: 1px 0; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); }
+.mos-t, .mos-d { color: var(--wbs-strip-sub, #444); }
+.mos-out .mos-d { font-weight: 800; }
+.mos-did { grid-column: 3 / -1; color: var(--wbs-strip-sub, #444); }
+.mos-did:empty { display: none; }
+.mos-bad .mos-did, .mos-bad .snmp-v { color: #b42318; font-weight: 700; }
+.mos-log, .mos-xml { margin: 0; padding: 6px 8px; background: #08090b; color: #9bd17a; border-radius: 2px; font: 0.68rem/1.35 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mos-xml { max-height: 9em; overflow: auto; margin: 0 10px 6px; }
+.mos-log:empty, .mos-xml:empty { display: none; }

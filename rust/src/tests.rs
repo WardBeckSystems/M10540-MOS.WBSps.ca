@@ -1,0 +1,175 @@
+// Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
+//! The Tap talks MOS (Media Object Server protocol) to itself: as an NCS (Newsroom Computer System) it sends its
+//! running orders, controls and requests over real sockets to itself as a MOS device, which answers; and back.
+//! One test, in order. Why: MOS keeps one state for the process, and the steps build on each other.
+
+use super::*;
+use serde_json::json;
+use std::time::{Duration, Instant};
+
+/// A free TCP (Transmission Control Protocol) port on this machine.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// Waits up to five seconds for `test` to hold.
+fn until(what: &str, test: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !test() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "waited for {what}: {}",
+            serde_json::to_string_pretty(&status("")).unwrap()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn post_json(value: Value) -> Result<Value, String> {
+    post(value.as_object().unwrap())
+}
+
+#[test]
+fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
+    let folder = std::env::temp_dir().join(format!("wbs-mos-test-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (lower, upper, query, websocket) = (free_port(), free_port(), free_port(), free_port());
+    std::env::set_var("WBS_MOS_FILE", folder.join("mos.json"));
+    std::env::set_var("WBS_MOS_LOWER", lower.to_string());
+    std::env::set_var("WBS_MOS_UPPER", upper.to_string());
+    std::env::set_var("WBS_MOS_QUERY", query.to_string());
+    std::env::set_var("WBS_MOS_WEBSOCKET", websocket.to_string());
+    start();
+    until("the listeners", || {
+        link::serving().len() == 4 && link::serving().iter().all(|(_, served)| *served)
+    });
+
+    post_json(json!({"settings": {"mos_id": "tap.mos", "ncs_id": "tap.ncs"}})).unwrap();
+    let ports = json!({"lower": lower, "upper": upper, "query": query});
+    let mut device = json!({"name": "self", "host": "127.0.0.1", "role": "mos", "id": "tap.mos", "heartbeat_seconds": 0});
+    let mut newsroom = json!({"name": "self-ncs", "host": "127.0.0.1", "role": "ncs", "id": "tap.ncs", "heartbeat_seconds": 0});
+    for peer in [&mut device, &mut newsroom] {
+        for (key, value) in ports.as_object().unwrap() {
+            peer[key] = value.clone();
+        }
+    }
+    post_json(json!({"peer": device})).unwrap();
+    post_json(json!({"peer": newsroom})).unwrap();
+
+    // profile 2: a running order made, sent, then changed (the change goes on to the device)
+    post_json(json!({"order": {"roID": "RO1", "slug": "SIX", "stories": [{"storyID": "A", "items": [{"itemID": "1", "objID": "O1", "mosID": "tap.mos"}]}], "peer": "self"}})).unwrap();
+    let device_order = |stories: usize| {
+        state()
+            .device_orders
+            .get(&("tap.ncs".to_string(), "RO1".to_string()))
+            .is_some_and(|order| order.stories.len() == stories)
+    };
+    until("roCreate on the device", || device_order(1));
+    post_json(json!({"order": {"xml": "<roElementAction operation=\"INSERT\"><roID>RO1</roID><element_source><story><storyID>B</storyID></story></element_source></roElementAction>"}})).unwrap();
+    until("roElementAction on the device", || device_order(2));
+
+    // a second roCreate of the same order is refused (roAck not OK)
+    post_json(json!({"order_send": {"roID": "RO1", "peer": "self", "kind": "create"}})).unwrap();
+    until("the NACK", || {
+        state().counts.get("nack").copied().unwrap_or(0) >= 1
+    });
+
+    // profile 5: control, on the timeline
+    post_json(json!({"control": {"peer": "self", "roID": "RO1", "storyID": "A", "itemID": "1", "command": "EXECUTE"}})).unwrap();
+    until("roCtrl on the timeline", || {
+        timeline("since=0")["marks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|mark| {
+                mark["kind"] == "roCtrl" && mark["text"] == "EXECUTE" && mark["dir"] == "in"
+            })
+    });
+
+    // profile 4: the device tells the NCS an item plays; the NCS keeps the status
+    post_json(json!({"status": {"ncs": "self-ncs", "roID": "RO1", "storyID": "A", "itemID": "1", "status": "PLAY"}})).unwrap();
+    until("roElementStat on the NCS", || {
+        state().newsroom_orders.get("RO1").is_some_and(|order| {
+            order
+                .statuses
+                .get("A/1")
+                .is_some_and(|(word, _)| word == "PLAY")
+        })
+    });
+
+    // profile 1: a new object on the device goes to its NCS
+    let made = post_json(
+        json!({"object": {"slug": "Opening clip", "type": "VIDEO", "tb": "59.94", "dur": "600"}}),
+    )
+    .unwrap();
+    let object_id = made["objID"].as_str().unwrap().to_string();
+    until("mosObj on the NCS", || {
+        state()
+            .received_objects
+            .contains_key(&("tap.mos".to_string(), object_id.clone()))
+    });
+
+    // profile 3: the search, and an object made at the NCS's request
+    post_json(json!({"request": {"peer": "self", "kind": "mosReqObjList", "search": "opening"}}))
+        .unwrap();
+    until("mosObjList", || {
+        state()
+            .found
+            .as_ref()
+            .is_some_and(|found| found.text_of("listReturnTotal") == "1")
+    });
+    post_json(json!({"request": {"peer": "self", "kind": "mosObjCreate", "slug": "Made by request", "type": "STILL"}})).unwrap();
+    until("the made object on the NCS", || {
+        state()
+            .received_objects
+            .values()
+            .any(|object| object.text_of("objSlug") == "Made by request")
+    });
+
+    // profile 0: machine information, both ways
+    post_json(json!({"request": {"peer": "self", "kind": "reqMachInfo"}})).unwrap();
+    until("listMachInfo", || {
+        state()
+            .machines
+            .get("tap.mos")
+            .is_some_and(|machine| machine.text_of("mosRev") == "4.0")
+    });
+
+    // profile 1: all objects, as one mosListAll
+    state().received_objects.clear();
+    post_json(json!({"request": {"peer": "self", "kind": "mosReqAll", "pause": "0"}})).unwrap();
+    until("mosListAll", || state().received_objects.len() == 2);
+
+    // MOS 4.0: the same over the WebSocket
+    post_json(json!({"peer": {"name": "ws", "host": "127.0.0.1", "role": "mos", "id": "tap.mos", "websocket": websocket, "heartbeat_seconds": 0}})).unwrap();
+    post_json(json!({"request": {"peer": "ws", "kind": "roReq", "roID": "RO1"}})).unwrap();
+    until("roList over the WebSocket", || {
+        link::links()
+            .get("ws")
+            .is_some_and(|links| links["upper"]["answered"] == 1)
+    });
+
+    // a request sent again with the same messageID is answered again and not done twice
+    let again = Message::new("tap.mos", "tap.ncs", Some(424242), xml::parse("<roElementAction operation=\"INSERT\"><roID>RO1</roID><element_source><story><storyID>C</storyID></story></element_source></roElementAction>").unwrap());
+    let origin = handle::Origin {
+        port: Port::Upper,
+        address: "127.0.0.1".into(),
+    };
+    let first = handle::receive(&origin, &again);
+    let second = handle::receive(&origin, &again);
+    assert_eq!(first, second);
+    assert_eq!(first[0].body.text_of("roStatus"), "OK");
+    assert!(device_order(3), "story C once");
+
+    // the state outlives a restart
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(folder.join("mos.json")).unwrap()).unwrap();
+    assert_eq!(saved["mos_id"], "tap.mos");
+    assert!(saved["next_message_id"].as_i64().unwrap() > 1);
+    assert_eq!(saved["peers"].as_array().unwrap().len(), 3);
+    let _ = std::fs::remove_dir_all(&folder);
+}
