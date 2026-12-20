@@ -647,6 +647,34 @@ fn accept_websocket(listener: TcpListener) {
                 .map(|address| address.ip().to_string())
                 .unwrap_or_default();
             let _ = stream.set_read_timeout(Some(Duration::from_secs(CONNECT_SECONDS)));
+            // a plain GET of a media file (profile 6, transfer.rs), not a WebSocket
+            let mut first = [0u8; 512];
+            let seen = stream.peek(&mut first).unwrap_or(0);
+            let request_line = String::from_utf8_lossy(&first[..seen])
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_string();
+            if let Some(path) = request_line
+                .strip_prefix("GET ")
+                .and_then(|rest| rest.split_whitespace().next())
+                .filter(|path| path.starts_with("/mos/media/"))
+            {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                let mut reader = &stream;
+                while !head.ends_with(b"\r\n\r\n")
+                    && head.len() < 16 * 1024
+                    && reader
+                        .read(&mut byte)
+                        .map(|count| count == 1)
+                        .unwrap_or(false)
+                {
+                    head.push(byte[0]);
+                }
+                crate::transfer::serve(stream, path);
+                return;
+            }
             let mut uri = String::new();
             let callback =
                 |request: &tungstenite::handshake::server::Request,

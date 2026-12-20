@@ -43,6 +43,11 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
     std::env::set_var("WBS_MOS_UPPER", upper.to_string());
     std::env::set_var("WBS_MOS_QUERY", query.to_string());
     std::env::set_var("WBS_MOS_WEBSOCKET", websocket.to_string());
+    std::env::set_var("WBS_MOS_MEDIA", folder.join("media"));
+    std::env::set_var(
+        "WBS_MOS_MEDIA_BASE",
+        format!("http://127.0.0.1:{websocket}/mos/media/"),
+    );
     start();
     until("the listeners", || {
         link::serving().len() == 4 && link::serving().iter().all(|(_, served)| *served)
@@ -164,6 +169,64 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
     assert_eq!(first, second);
     assert_eq!(first[0].body.text_of("roStatus"), "OK");
     assert!(device_order(3), "story C once");
+
+    // profile 6: a file of the Tap's is served on the WebSocket port, and its object says where
+    let clip: Vec<u8> = (0..20_000u32).map(|index| (index % 251) as u8).collect();
+    std::fs::write(transfer::media_folder().join("clip.wav"), &clip).unwrap();
+    let made = post_json(
+        json!({"object": {"slug": "Clip with a file", "type": "AUDIO", "file": "clip.wav"}}),
+    )
+    .unwrap();
+    assert_eq!(
+        made["objPaths"]["objPath"]["#text"],
+        format!("http://127.0.0.1:{websocket}/mos/media/clip.wav")
+    );
+    assert_eq!(
+        transfer::fetch(&format!("http://127.0.0.1:{websocket}/mos/media/clip.wav")).unwrap(),
+        clip
+    );
+    assert!(
+        transfer::fetch(&format!(
+            "http://127.0.0.1:{websocket}/mos/media/..%2Fmos.json"
+        ))
+        .is_err(),
+        "only the media folder"
+    );
+    // an order with an item that another machine holds: the Tap copies it and keeps it as its own object
+    let far = format!("<roCreate><roID>FAR</roID><roSlug>FAR</roSlug><story><storyID>S</storyID><item><itemID>1</itemID><itemSlug>Far clip</itemSlug><objID>FAR1</objID>\
+        <mosID>video.server9.mos</mosID><objPaths><objPath techDescription=\"WAV\">http://127.0.0.1:{websocket}/mos/media/clip.wav</objPath></objPaths></item></story></roCreate>");
+    let order = Message::new("tap.mos", "tap.ncs", Some(5150), xml::parse(&far).unwrap());
+    assert_eq!(
+        handle::receive(&origin, &order)[0].body.text_of("roStatus"),
+        "OK"
+    );
+    until("the copy of FAR1", || {
+        state()
+            .transfers
+            .get("video.server9.mos/FAR1")
+            .is_some_and(|copy| copy["state"] == "done")
+    });
+    assert_eq!(
+        std::fs::read(transfer::media_folder().join("video-server9_clip.wav")).unwrap(),
+        clip
+    );
+    let copied = state()
+        .objects
+        .iter()
+        .find(|object| object.text_of("objID") == "FAR1")
+        .cloned()
+        .unwrap();
+    assert_eq!(copied.text_of("objSlug"), "Far clip");
+    assert!(copied
+        .child("objPaths")
+        .unwrap()
+        .text()
+        .ends_with("/mos/media/video-server9_clip.wav"));
+    until("FAR1 told to the newsroom", || {
+        state()
+            .received_objects
+            .contains_key(&("tap.mos".to_string(), "FAR1".to_string()))
+    });
 
     // the state outlives a restart
     let saved: Value =

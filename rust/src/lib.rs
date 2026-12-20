@@ -44,6 +44,7 @@ pub mod link;
 pub mod message;
 mod plugin;
 pub mod running;
+pub mod transfer;
 pub mod wire;
 pub mod xml;
 pub use plugin::plug;
@@ -226,6 +227,8 @@ pub(crate) struct State {
     pub sent_to: BTreeMap<String, Vec<String>>,
     /// Objects that MOS devices told the Tap of, by (mosID, objID).
     pub received_objects: BTreeMap<(String, String), Element>,
+    /// The copies of other machines' objects (profile 6), by "mosID/objID".
+    pub transfers: BTreeMap<String, Value>,
     /// listMachInfo of each peer, by its ID.
     pub machines: BTreeMap<String, Element>,
     /// The last search answer (mosObjList), and the searchable schemas by mosID.
@@ -318,6 +321,7 @@ fn load() -> State {
         newsroom_orders,
         sent_to: serde_json::from_value(saved["sent_to"].clone()).unwrap_or_default(),
         received_objects: BTreeMap::new(),
+        transfers: BTreeMap::new(),
         machines: BTreeMap::new(),
         found: None,
         schemas: BTreeMap::new(),
@@ -600,6 +604,8 @@ pub fn status(query: &str) -> Value {
             "objects": current.received_objects.iter().map(|((mos, _), object)| { let mut value = object.to_json(); value["@mos"] = json!(mos); value }).collect::<Vec<_>>(),
             "found": current.found.as_ref().map(Element::to_json),
             "schemas": current.schemas,
+            "transfers": current.transfers.values().collect::<Vec<_>>(),
+            "media": {"folder": transfer::media_folder(), "base": transfer::media_base()},
         },
         "counts": current.counts,
         "events": current.events.iter().rev().map(|(time, message)| json!({"t": time, "msg": message})).collect::<Vec<_>>(),

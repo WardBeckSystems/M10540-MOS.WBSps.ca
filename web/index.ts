@@ -11,7 +11,8 @@
  *   ports served, the counts, and each peer with its links (lower, upper, query): ADD a peer, DROP it, ASK it.
  * - RUNNING ORDERS: the orders the newsroom systems sent the TAP, and the TAP's own (MAKE one, SEND it to a MOS device).
  *   Pick one: its stories and items with their statuses; for the TAP's own, CUE · READY · PLAY · STOP an item.
- * - OBJECTS: the TAP's own objects (MAKE, DROP: each newsroom system is told), and those the MOS devices told of.
+ * - OBJECTS: the TAP's own objects (MAKE, DROP: each newsroom system is told), the objects of other machines' items
+ *   copied here (profile 6, redirection), and those the MOS devices told of.
  * - MONITOR: every message in and out, five minutes (PAUSE, CLEAR); a pick shows the whole XML (Extensible Markup
  *   Language).
  *
@@ -53,6 +54,8 @@ interface Item { 'itemID': string; slug: string; 'objID': string; 'mosID': strin
 interface Story { 'storyID': string; slug: string; number: string; items: Item[]; status: string | null; body: string | null }
 /** One whole order (GET /api/mos?order=). */
 interface Order { 'roID': string; slug: string; channel: string; air: string | null; status: string | null; stories: Story[]; error?: string }
+/** One copy of another machine's object (profile 6, the wire's names). */
+interface Transfer { 'mosID': string; 'objID': string; from: string; state: string; bytes: number; error?: string }
 /** The reply of GET /api/mos. */
 interface Mos {
   settings: { 'mos_id': string; 'ncs_id': string };
@@ -60,7 +63,7 @@ interface Mos {
   ports: { lower: number; upper: number; query: number; websocket: number };
   peers: Peer[];
   device: { orders: OrderLine[]; objects: Record<string, any>[] };
-  'ncs': { orders: OrderLine[]; objects: Record<string, any>[] };
+  'ncs': { orders: OrderLine[]; objects: Record<string, any>[]; transfers?: Transfer[] };
   counts: Record<string, number>;
   events: { 't': number; 'msg': string }[];
 }
@@ -141,6 +144,8 @@ export class MosView {
           <div class="mos-row2"><label class="mos-field">SLUG<input id="mosObjectSlug" placeholder="Opening clip" spellcheck="false" autocomplete="off"></label>
             <label class="mos-field">TYPE<select id="mosObjectType"><option>AUDIO</option><option>VIDEO</option><option>STILL</option><option>OTHER</option></select></label></div>
           <div class="mos-keys"><button type="button" class="dv-key" data-mos="make-object" title="A new object: each newsroom system is told (mosObj)">MAKE</button></div>
+          <div class="mos-head">COPIED HERE</div>
+          <div class="snmp-tree mos-list" data-mos-copies></div>
           <div class="mos-head">FROM MOS DEVICES</div>
           <div class="snmp-tree mos-list" data-mos-their-objects></div>
           <div class="mos-row2"><label class="mos-field">ASK<select id="mosAskPeer"></select></label>
@@ -302,6 +307,10 @@ export class MosView {
       + `<span class="snmp-v">${escapeHtml(object.objType)} · ${escapeHtml(object.objID)}${own ? '' : ` · ${escapeHtml(object['@mos'])}`}</span>`
       + (own ? `<button type="button" class="dv-x" data-mos-drop-object="${escapeHtml(object.objID)}" title="Drop it: each newsroom system is told (DELETED)">×</button>` : '<span></span>') + '</div>';
     this.find('[data-mos-own-objects]').innerHTML = status.device.objects.map((object) => objectRow(object, true)).join('') || '<div class="mos-r mos-none">NONE: MAKE ONE</div>';
+    // profile 6: the objects of other machines' items, copied here
+    this.find('[data-mos-copies]').innerHTML = (status.ncs.transfers ?? []).map((copy) => `<div class="mos-r${copy.state === 'failed' ? ' mos-bad' : ''}" title="${escapeHtml(copy.from)}${copy.error ? ` · ${escapeHtml(copy.error)}` : ''}">`
+      + `<span class="mos-a">${escapeHtml(copy.objID)}</span><span class="snmp-v">${escapeHtml(copy.mosID)} · ${escapeHtml(copy.state.toUpperCase())}${copy.bytes ? ` · ${Math.round(copy.bytes / 1024)} KB` : ''}</span><span></span></div>`).join('')
+      || '<div class="mos-r mos-none">NONE: AN ITEM OF ANOTHER MACHINE IS COPIED</div>';
     this.find('[data-mos-their-objects]').innerHTML = status.ncs.objects.slice(0, 200).map((object) => objectRow(object, false)).join('') || '<div class="mos-r mos-none">NONE: ASK A DEVICE</div>';
     this.find('[data-mos-log]').textContent = status.events.slice(0, 6).map((event) => event.msg).join('\n');
   }

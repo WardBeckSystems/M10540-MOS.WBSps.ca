@@ -15,7 +15,7 @@ send it their running orders, play them and ask for its objects. And it is a new
 (character generators, video servers, prompters): it sends them its own running orders, cues and plays their items, and
 asks for their objects. In the XTM: CONTROL → MOS. The number is the lower MOS port.
 
-What is done, from the MOS 4.0 and 2.8.5 documents (no code of another MOS library is used):
+Profiles 0 to 7, from the MOS 4.0 and 2.8.5 documents (no code of another MOS library is used):
 
 | Profile | Messages |
 |---|---|
@@ -25,7 +25,7 @@ What is done, from the MOS 4.0 and 2.8.5 documents (no code of another MOS libra
 | 3 search and creation | mosObjCreate, mosReqObjAction (NEW, UPDATE, DELETE), mosItemReplace, mosReqSearchableSchema, mosListSearchableSchema, mosReqObjList (general search and simple searchField paths), mosObjList |
 | 4 story bodies | roStorySend |
 | 5 item control | roCtrl (READY, EXECUTE, PAUSE, STOP, SIGNAL at the order, story or item), roItemCue |
-| 6 redirection | not done: an item keeps the mosID of its device, but the Tap does not pass it on to that device |
+| 6 redirection | fully qualified MOS IDs (`wbs.<machine>.mos`); an item of another machine that comes with an `<objPath>` (http:// or a local path) is copied into the media folder and kept as one of the Tap's objects; the Tap's own files are served as `GET /mos/media/<file>` on the WebSocket port, and an object made with a `file` carries that `<objPaths>` |
 | 7 story editing by the MOS | roReqStoryAction (NEW, UPDATE, DELETE, MOVE), passed on to every device the order went to |
 
 The wire:

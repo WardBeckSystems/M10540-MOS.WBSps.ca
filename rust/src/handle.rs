@@ -23,7 +23,7 @@ use std::sync::Mutex;
 /// The profiles the Tap does (MOS 4.0: 0 basic, 1 objects, 2 running orders, 3 object search and creation, 4 story
 /// bodies, 5 item control, 7 story editing by the MOS). Not 6 (redirection): an item keeps the mosID of its device,
 /// but the Tap does not pass it on to that device.
-pub const PROFILES: [u8; 7] = [0, 1, 2, 3, 4, 5, 7];
+pub const PROFILES: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 
 /// The answers kept for a retry. Why: a request sent again is answered again, not done twice.
 const KEPT_ANSWERS: usize = 128;
@@ -330,6 +330,9 @@ fn as_device(peer: &str, message: &Message) -> (Vec<Message>, String) {
                 current.save();
                 Ok(did)
             });
+            if result.is_ok() {
+                follow_order(&key);
+            }
             running_order_answer(result)
         }
         "roDelete" => {
@@ -567,6 +570,9 @@ fn as_device(peer: &str, message: &Message) -> (Vec<Message>, String) {
                 current.save();
             }
             drop(current);
+            if result.is_ok() {
+                follow_order(&key);
+            }
             if kind.starts_with("ro") {
                 running_order_answer(result)
             } else {
@@ -574,6 +580,22 @@ fn as_device(peer: &str, message: &Message) -> (Vec<Message>, String) {
             }
         }
     }
+}
+
+/// Copies the objects of the order's items that another machine holds (profile 6, transfer.rs).
+fn follow_order(key: &(String, String)) {
+    let items: Vec<Element> = state()
+        .device_orders
+        .get(key)
+        .map(|order| {
+            order
+                .stories
+                .iter()
+                .flat_map(|story| story.children_named("item").cloned().collect::<Vec<_>>())
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::transfer::follow(items);
 }
 
 /// The Tap as an NCS: a message from a MOS device.
@@ -1005,7 +1027,7 @@ fn delete_object(object_id: &str) -> Result<Element, String> {
 }
 
 /// Sends an object to each NCS the Tap knows (profile 1: a MOS device tells its NCSs of every change).
-fn tell_newsroom_peers(object: Element) {
+pub(crate) fn tell_newsroom_peers(object: Element) {
     let peers: Vec<String> = state()
         .settings
         .peers
@@ -1350,9 +1372,11 @@ pub fn send_order(value: &Value) -> Result<Value, String> {
         "not ready" => Element::new("roReadyToAir")
             .with_text("roID", &running_order_id)
             .with_text("roAir", "NOT READY"),
-        other => return Err(format!(
+        other => {
+            return Err(format!(
             "order_send.kind {other}: create, replace, delete, ready, not ready, metadata or list"
-        )),
+        ))
+        }
     };
     let message_id = send_to(&peer, body)?;
     let mut current = state();
@@ -1471,6 +1495,23 @@ pub fn make_object(value: &Value) -> Result<Value, String> {
                 Some(field(value, "air").to_ascii_uppercase().as_str()),
             )
             .with_optional("description", Some(field(value, "description").as_str())),
+    };
+    // a file of the media folder: the object says where the other machines copy it from (profile 6)
+    let file = field(value, "file");
+    let fields = if file.is_empty() {
+        fields
+    } else {
+        let safe = crate::transfer::safe_name(&file)
+            .filter(|safe| safe == &file && crate::transfer::media_folder().join(safe).is_file())
+            .ok_or_else(|| {
+                format!(
+                    "file {file}: not in the media folder {}",
+                    crate::transfer::media_folder().display()
+                )
+            })?;
+        let mut with_paths = fields;
+        with_paths.take_children("objPaths");
+        with_paths.with(crate::transfer::own_paths(&safe))
     };
     let object_id = fields.text_of("objID");
     let exists = !object_id.is_empty()
