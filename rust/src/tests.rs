@@ -181,16 +181,82 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
         made["objPaths"]["objPath"]["#text"],
         format!("http://127.0.0.1:{websocket}/mos/media/clip.wav")
     );
+    let scratch = folder.join("fetched.wav");
     assert_eq!(
-        transfer::fetch(&format!("http://127.0.0.1:{websocket}/mos/media/clip.wav")).unwrap(),
-        clip
+        transfer::fetch_into(
+            &format!("http://127.0.0.1:{websocket}/mos/media/clip.wav"),
+            "127.0.0.1",
+            &scratch
+        )
+        .unwrap(),
+        clip.len() as u64
     );
+    assert_eq!(std::fs::read(&scratch).unwrap(), clip);
     assert!(
-        transfer::fetch(&format!(
-            "http://127.0.0.1:{websocket}/mos/media/..%2Fmos.json"
-        ))
+        transfer::fetch_into(
+            &format!("http://127.0.0.1:{websocket}/mos/media/..%2Fmos.json"),
+            "127.0.0.1",
+            &scratch
+        )
         .is_err(),
         "only the media folder"
+    );
+    // hostile peers (audit 2026-12-20, security F1, F2): no local path, no file://, no machine but the sender
+    std::fs::write(folder.join("secret.txt"), "not for peers").unwrap();
+    for path in [
+        folder.join("secret.txt").display().to_string(),
+        format!("file://{}", folder.join("secret.txt").display()),
+    ] {
+        assert!(
+            transfer::fetch_into(&path, "127.0.0.1", &scratch).is_err(),
+            "{path} refused"
+        );
+    }
+    assert!(
+        transfer::fetch_into(
+            &format!("http://127.0.0.1:{websocket}/mos/media/clip.wav"),
+            "192.0.2.7",
+            &scratch
+        )
+        .is_err(),
+        "a machine that did not send the order"
+    );
+    let raw_get = |extra: &str| {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", websocket)).unwrap();
+        std::io::Write::write_all(
+            &mut stream,
+            format!(
+                "GET /mos/media/clip.wav HTTP/1.1\r\nHost: 127.0.0.1:{websocket}\r\n{extra}\r\n"
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let mut answer = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stream, &mut answer);
+        String::from_utf8_lossy(&answer)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .to_string()
+    };
+    assert!(
+        raw_get("").contains("200"),
+        "a program with no Origin gets the file"
+    );
+    assert!(
+        raw_get("Origin: https://evil.example\r\n").contains("403"),
+        "a page of another site does not"
+    );
+    let mut hostile = tungstenite::client::IntoClientRequest::into_client_request(format!(
+        "ws://127.0.0.1:{websocket}/mos/Communication?mosID=x&ncsID=y&channel=ro"
+    ))
+    .unwrap();
+    hostile
+        .headers_mut()
+        .insert("Origin", "https://evil.example".parse().unwrap());
+    assert!(
+        tungstenite::connect(hostile).is_err(),
+        "a page of another site opens no MOS channel"
     );
     // an order with an item that another machine holds: the Tap copies it and keeps it as its own object
     let far = format!("<roCreate><roID>FAR</roID><roSlug>FAR</roSlug><story><storyID>S</storyID><item><itemID>1</itemID><itemSlug>Far clip</itemSlug><objID>FAR1</objID>\

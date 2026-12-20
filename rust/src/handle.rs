@@ -24,6 +24,10 @@ use std::sync::Mutex;
 /// bodies, 5 item control, 7 story editing by the MOS). Not 6 (redirection): an item keeps the mosID of its device,
 /// but the Tap does not pass it on to that device.
 pub const PROFILES: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
+/// The most peers kept that called in by themselves, and the most running orders kept from newsroom systems. Why:
+/// a caller must not grow the saved state without limit (business case audit 2026-12-20, security F4).
+const MOST_FOUND_PEERS: usize = 64;
+const MOST_ORDERS: usize = 256;
 
 /// The answers kept for a retry. Why: a request sent again is answered again, not done twice.
 const KEPT_ANSWERS: usize = 128;
@@ -116,7 +120,15 @@ pub fn peer_name(role: Role, identifier: &str, address: &str) -> String {
     if let Some(peer) = current.peer_by_id(role, identifier) {
         return peer.name.clone();
     }
-    if identifier.is_empty() {
+    if identifier.is_empty()
+        || current
+            .settings
+            .peers
+            .iter()
+            .filter(|peer| peer.found)
+            .count()
+            >= MOST_FOUND_PEERS
+    {
         return address.to_string();
     }
     let name = identifier.to_string();
@@ -325,13 +337,20 @@ fn as_device(peer: &str, message: &Message) -> (Vec<Message>, String) {
                 if kind == "roCreate" && current.device_orders.contains_key(&key) {
                     return Err(format!("running order {running_order_id} is there already"));
                 }
+                if !current.device_orders.contains_key(&key)
+                    && current.device_orders.len() >= MOST_ORDERS
+                {
+                    return Err(format!(
+                        "{MOST_ORDERS} running orders are kept already: delete one first"
+                    ));
+                }
                 let did = format!("{} stories", order.stories.len());
                 current.device_orders.insert(key.clone(), order);
                 current.save();
                 Ok(did)
             });
             if result.is_ok() {
-                follow_order(&key);
+                follow_order(&key, peer);
             }
             running_order_answer(result)
         }
@@ -571,7 +590,7 @@ fn as_device(peer: &str, message: &Message) -> (Vec<Message>, String) {
             }
             drop(current);
             if result.is_ok() {
-                follow_order(&key);
+                follow_order(&key, peer);
             }
             if kind.starts_with("ro") {
                 running_order_answer(result)
@@ -583,7 +602,7 @@ fn as_device(peer: &str, message: &Message) -> (Vec<Message>, String) {
 }
 
 /// Copies the objects of the order's items that another machine holds (profile 6, transfer.rs).
-fn follow_order(key: &(String, String)) {
+fn follow_order(key: &(String, String), peer: &str) {
     let items: Vec<Element> = state()
         .device_orders
         .get(key)
@@ -595,7 +614,14 @@ fn follow_order(key: &(String, String)) {
                 .collect()
         })
         .unwrap_or_default();
-    crate::transfer::follow(items);
+    let sender = state()
+        .settings
+        .peers
+        .iter()
+        .find(|known| known.name == peer)
+        .map(|known| known.host.clone())
+        .unwrap_or_default();
+    crate::transfer::follow(items, &sender);
 }
 
 /// The Tap as an NCS: a message from a MOS device.

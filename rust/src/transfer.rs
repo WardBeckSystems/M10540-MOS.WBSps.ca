@@ -8,8 +8,8 @@
 //! - The Tap's media folder (WBS_MOS_MEDIA, else mos-media beside the log) holds the Tap's own files. They are served
 //!   as plain HTTP (HyperText Transfer Protocol) on the MOS WebSocket port: `GET /mos/media/<file>`. An object made
 //!   with a file gets an `<objPaths>` with that address.
-//! - An item that comes in a running order with another machine's mosID and an `<objPath>` (http:// or a local
-//!   path) is fetched into the media folder, once, and kept as one of the Tap's objects (same objID, its objPaths now
+//! - An item that comes in a running order with another machine's mosID and an http:// `<objPath>` on the machine
+//!   that sent the order is fetched into the media folder, once, and kept as one of the Tap's objects (same objID, its objPaths now
 //!   the Tap's own copy); each newsroom system is told (mosObj). Its state shows in GET /api/mos (`transfers`).
 
 use crate::xml::Element;
@@ -24,6 +24,10 @@ use std::time::Duration;
 const LARGEST_FILE: u64 = 4 * 1024 * 1024 * 1024;
 /// How long a fetch waits for the other machine.
 const FETCH_SECONDS: u64 = 20;
+/// The most copies kept in the list, and the most fetched at one time. Why: a peer must not start copies without
+/// limit (audit 2026-12-20, security F3).
+const MOST_TRANSFERS: usize = 256;
+const MOST_AT_ONCE: usize = 4;
 
 /// The media folder, made when missing.
 pub fn media_folder() -> PathBuf {
@@ -84,16 +88,21 @@ pub fn own_paths(file: &str) -> Element {
 }
 
 /// Answers a plain HTTP GET of a media file on the WebSocket port (the request line already read).
-pub fn serve(mut stream: TcpStream, request_path: &str) {
+pub fn serve(mut stream: TcpStream, request_path: &str, allowed: bool) {
     let answer = |stream: &mut TcpStream, status: &str, body: &[u8], kind: &str| {
         let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
         let _ = stream
             .write_all(head.as_bytes())
             .and_then(|_| stream.write_all(body));
     };
+    // the guard's verdict on the Host and the Origin (link.rs): a page of another site, or a rebound name, gets 403
+    if !allowed {
+        answer(&mut stream, "403 Forbidden", b"refused\n", "text/plain");
+        return;
+    }
     let name = request_path.trim_start_matches("/mos/media/");
     let file = safe_name(&wbs_common::pct_decode(name))
-        .filter(|safe| safe == name)
+        .filter(|safe| safe == name && !safe.ends_with(".partial"))
         .map(|safe| media_folder().join(safe));
     match file.and_then(|path| std::fs::read(path).ok()) {
         Some(bytes) => answer(&mut stream, "200 OK", &bytes, "application/octet-stream"),
@@ -106,66 +115,102 @@ pub fn serve(mut stream: TcpStream, request_path: &str) {
     }
 }
 
-/// Reads a file from a path of `<objPath>`: http:// (no TLS (Transport Layer Security)), file://, or a local path.
-pub fn fetch(path: &str) -> Result<Vec<u8>, String> {
-    if let Some(rest) = path.strip_prefix("http://") {
-        return fetch_http(rest);
-    }
-    let local = path.strip_prefix("file://").unwrap_or(path);
-    if local.starts_with('/') {
-        let size = std::fs::metadata(local)
-            .map_err(|read_error| format!("{local}: {read_error}"))?
-            .len();
-        if size > LARGEST_FILE {
-            return Err(format!("{local}: larger than {LARGEST_FILE} bytes"));
-        }
-        return std::fs::read(local).map_err(|read_error| format!("{local}: {read_error}"));
-    }
-    Err(format!(
-        "{path}: only http://, file:// and local paths are fetched here"
-    ))
-}
-
-/// One HTTP GET (HTTP/1.0: the answer ends when the connection closes), with one redirect followed at most.
-fn fetch_http(rest: &str) -> Result<Vec<u8>, String> {
-    let (authority, path) = rest
+/// Copies a file of `<objPath>` into `destination`: http:// only, and only from `sender` (the address of the peer that
+/// sent the running order), streamed to the disk and refused past LARGEST_FILE. Gives the byte count.
+///
+/// Why (business case audit 2026-12-20, security F1 and F3): a local path or file:// let any peer copy any file the
+/// user can read and then download it from the media folder, and any http:// address let a peer make the Tap fetch
+/// another machine's or its own pages (server-side request forgery). The parent MOS (Media Object Server protocol)
+/// device of profile 6 is the one that sent the item, so the copy comes from that machine and no other.
+pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<u64, String> {
+    let Some(rest) = path.strip_prefix("http://") else {
+        return Err(format!(
+            "{path}: only http:// from the sending machine is copied"
+        ));
+    };
+    let (authority, request_path) = rest
         .split_once('/')
-        .map(|(authority, path)| (authority, format!("/{path}")))
+        .map(|(authority, request_path)| (authority, format!("/{request_path}")))
         .unwrap_or((rest, "/".into()));
-    let address = if authority.contains(':') {
+    let address = if authority
+        .rsplit_once(':')
+        .is_some_and(|(_, port)| port.parse::<u16>().is_ok())
+    {
         authority.to_string()
     } else {
         format!("{authority}:80")
     };
-    let target = address
+    // the sender's addresses: an address, or the name of a peer that is set by hand
+    let sender_addresses: Vec<std::net::IpAddr> = (sender, 0)
+        .to_socket_addrs()
+        .map(|found| found.map(|socket| socket.ip()).collect())
+        .unwrap_or_default();
+    let targets: Vec<_> = address
         .to_socket_addrs()
         .map_err(|resolve_error| format!("{address}: {resolve_error}"))?
-        .next()
-        .ok_or_else(|| format!("{address}: no address"))?;
+        .collect();
+    let Some(target) = targets
+        .iter()
+        .find(|target| sender_addresses.contains(&target.ip()))
+        .copied()
+    else {
+        return Err(format!(
+            "{address} is not the machine that sent the order ({sender})"
+        ));
+    };
     let mut stream = TcpStream::connect_timeout(&target, Duration::from_secs(FETCH_SECONDS))
         .map_err(|connect_error| format!("{address}: {connect_error}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(FETCH_SECONDS)));
     stream
         .write_all(
-            format!("GET {path} HTTP/1.0\r\nHost: {authority}\r\nUser-Agent: wbs-mos\r\n\r\n")
-                .as_bytes(),
+            format!(
+                "GET {request_path} HTTP/1.0\r\nHost: {authority}\r\nUser-Agent: wbs-mos\r\n\r\n"
+            )
+            .as_bytes(),
         )
         .map_err(|write_error| write_error.to_string())?;
-    let mut received = Vec::new();
-    stream
-        .take(LARGEST_FILE + 64 * 1024)
-        .read_to_end(&mut received)
-        .map_err(|read_error| format!("{address}: {read_error}"))?;
-    let split = received
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")
-        .ok_or("no HTTP answer")?;
-    let head = String::from_utf8_lossy(&received[..split]).to_string();
-    let status = head.split_whitespace().nth(1).unwrap_or("");
-    if status != "200" {
-        return Err(format!("http://{rest}: HTTP {status}"));
+    // the head, up to the blank line (at most 16 kilobytes)
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if head.len() > 16 * 1024
+            || stream
+                .read(&mut byte)
+                .map_err(|read_error| read_error.to_string())?
+                == 0
+        {
+            return Err("no HTTP answer".into());
+        }
+        head.push(byte[0]);
     }
-    Ok(received[split + 4..].to_vec())
+    let status = String::from_utf8_lossy(&head)
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or("")
+        .to_string();
+    if status != "200" {
+        return Err(format!("{path}: HTTP {status}"));
+    }
+    let partial = destination.with_extension("partial");
+    let mut file = std::fs::File::create(&partial)
+        .map_err(|create_error| format!("{}: {create_error}", partial.display()))?;
+    let copied = std::io::copy(&mut (&mut stream).take(LARGEST_FILE + 1), &mut file)
+        .map_err(|copy_error| format!("{path}: {copy_error}"));
+    let copied = match copied {
+        Ok(count) if count > LARGEST_FILE => {
+            Err(format!("{path}: larger than {LARGEST_FILE} bytes"))
+        }
+        other => other,
+    };
+    match copied {
+        Ok(count) => std::fs::rename(&partial, destination)
+            .map(|_| count)
+            .map_err(|rename_error| rename_error.to_string()),
+        Err(why) => {
+            let _ = std::fs::remove_file(&partial);
+            Err(why)
+        }
+    }
 }
 
 /// The file name of a path: what follows its last '/' or '\' (MOS 2.8.5: "the full filename, including the asset's
@@ -181,7 +226,7 @@ fn file_name_of(path: &str) -> String {
 }
 
 /// Copies each item of a running order whose object another machine holds (once each). Why: profile 6.
-pub fn follow(items: Vec<Element>) {
+pub fn follow(items: Vec<Element>, sender: &str) {
     let own = state().settings.mos_id.clone();
     for item in items {
         let (mos_id, object_id) = (item.text_of("mosID"), item.text_of("objID"));
@@ -206,25 +251,37 @@ pub fn follow(items: Vec<Element>) {
             {
                 continue;
             }
+            let fetching = current
+                .transfers
+                .values()
+                .filter(|transfer| transfer["state"] == "fetching")
+                .count();
+            if fetching >= MOST_AT_ONCE
+                || (current.transfers.len() >= MOST_TRANSFERS
+                    && !current.transfers.contains_key(&key))
+            {
+                drop(current);
+                event(format!(
+                    "copy of {object_id} from {mos_id}: refused, too many copies"
+                ));
+                continue;
+            }
             current.transfers.insert(key.clone(), json!({"mosID": mos_id, "objID": object_id, "from": path, "state": "fetching", "bytes": 0}));
         }
-        wbs_common::spawn_named("mos-transfer", move || copy(&key, &item, &path));
+        let sender = sender.to_string();
+        wbs_common::spawn_named("mos-transfer", move || copy(&key, &item, &path, &sender));
     }
 }
 
 /// Fetches one item's file and keeps it as one of the Tap's objects.
-fn copy(key: &str, item: &Element, path: &str) {
+fn copy(key: &str, item: &Element, path: &str, sender: &str) {
     let mos_id = item.text_of("mosID");
     let family = fully_qualified(&mos_id)
         .map(|(family, machine)| format!("{family}-{machine}"))
         .unwrap_or_else(|| mos_id.replace('.', "-"));
     let name = safe_name(&format!("{family}_{}", file_name_of(path)))
         .unwrap_or_else(|| format!("{family}_{}", item.text_of("objID")));
-    let result = fetch(path).and_then(|bytes| {
-        std::fs::write(media_folder().join(&name), &bytes)
-            .map_err(|write_error| format!("{name}: {write_error}"))?;
-        Ok(bytes.len())
-    });
+    let result = fetch_into(path, sender, &media_folder().join(&name));
     let finished = match result {
         Ok(size) => {
             let fields = Element::new("mosObj")

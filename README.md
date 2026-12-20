@@ -25,7 +25,7 @@ Profiles 0 to 7, from the MOS 4.0 and 2.8.5 documents (no code of another MOS li
 | 3 search and creation | mosObjCreate, mosReqObjAction (NEW, UPDATE, DELETE), mosItemReplace, mosReqSearchableSchema, mosListSearchableSchema, mosReqObjList (general search and simple searchField paths), mosObjList |
 | 4 story bodies | roStorySend |
 | 5 item control | roCtrl (READY, EXECUTE, PAUSE, STOP, SIGNAL at the order, story or item), roItemCue |
-| 6 redirection | fully qualified MOS IDs (`wbs.<machine>.mos`); an item of another machine that comes with an `<objPath>` (http:// or a local path) is copied into the media folder and kept as one of the Tap's objects; the Tap's own files are served as `GET /mos/media/<file>` on the WebSocket port, and an object made with a `file` carries that `<objPaths>` |
+| 6 redirection | fully qualified MOS IDs (`wbs.<machine>.mos`); an item of another machine that comes with an http:// `<objPath>` on the machine that sent the order is copied into the media folder (streamed, at most 4 GiB, 4 at a time, 256 kept; no local paths, no other machine) and kept as one of the Tap's objects; the Tap's own files are served as `GET /mos/media/<file>` on the WebSocket port, and an object made with a `file` carries that `<objPaths>`; the media files and the WebSocket check the Host and the Origin as the Tap's other module ports do |
 | 7 story editing by the MOS | roReqStoryAction (NEW, UPDATE, DELETE, MOVE), passed on to every device the order went to |
 
 The wire:

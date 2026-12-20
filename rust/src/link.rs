@@ -639,6 +639,26 @@ fn query_parameters(uri: &str) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
+/// Tells if the guard lets a request with this Origin and Host through on the port that `stream` was reached at.
+///
+/// Why (business case audit 2026-12-20, security F2): the MOS WebSocket and the media files answered any Origin and
+/// any Host, so a page of another site, or a rebound name (DNS (Domain Name System) rebinding), reached them.
+fn guarded(method: &str, origin: Option<&str>, host: Option<&str>, stream: &TcpStream) -> bool {
+    let local = stream
+        .local_addr()
+        .map(|address| address.ip().to_string())
+        .unwrap_or_default();
+    allowed_at(method, origin, host, &local)
+}
+
+/// The guard's rule for a module port reached at the address `local` (wbs_common::guard::check_at).
+fn allowed_at(method: &str, origin: Option<&str>, host: Option<&str>, local: &str) -> bool {
+    !matches!(
+        wbs_common::guard::check_at(method, origin, host, local),
+        wbs_common::guard::Verdict::Refuse(_)
+    )
+}
+
 fn accept_websocket(listener: TcpListener) {
     for stream in listener.incoming().flatten() {
         wbs_common::spawn_named("mos-in-ws", move || {
@@ -672,14 +692,52 @@ fn accept_websocket(listener: TcpListener) {
                 {
                     head.push(byte[0]);
                 }
-                crate::transfer::serve(stream, path);
+                let head_text = String::from_utf8_lossy(&head).to_string();
+                let header = |wanted: &str| {
+                    head_text.lines().find_map(|line| {
+                        line.split_once(':')
+                            .filter(|(name, _)| name.trim().eq_ignore_ascii_case(wanted))
+                            .map(|(_, value)| value.trim().to_string())
+                    })
+                };
+                let allowed = guarded(
+                    "GET",
+                    header("Origin").as_deref(),
+                    header("Host").as_deref(),
+                    &stream,
+                );
+                crate::transfer::serve(stream, path, allowed);
                 return;
             }
             let mut uri = String::new();
+            let local = stream
+                .local_addr()
+                .map(|address| address.ip().to_string())
+                .unwrap_or_default();
             let callback =
                 |request: &tungstenite::handshake::server::Request,
                  response: tungstenite::handshake::server::Response| {
                     uri = request.uri().to_string();
+                    let header = |wanted: &str| {
+                        request
+                            .headers()
+                            .get(wanted)
+                            .and_then(|value| value.to_str().ok())
+                            .map(str::to_string)
+                    };
+                    // a page of another site, or a rebound name, may not open a MOS (Media Object Server protocol) channel
+                    if !allowed_at(
+                        "GET",
+                        header("Origin").as_deref(),
+                        header("Host").as_deref(),
+                        &local,
+                    ) {
+                        let mut refusal = tungstenite::handshake::server::ErrorResponse::new(Some(
+                            "refused".into(),
+                        ));
+                        *refusal.status_mut() = tungstenite::http::StatusCode::FORBIDDEN;
+                        return Err(refusal);
+                    }
                     Ok(response)
                 };
             let socket = match tungstenite::accept_hdr(stream, callback) {
