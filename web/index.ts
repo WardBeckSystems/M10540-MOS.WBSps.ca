@@ -46,26 +46,26 @@ interface Peer {
   heartbeat_seconds: number; found: boolean; links: Record<string, Link> | null; machine: Record<string, unknown> | null;
 }
 /** One running order in a list. */
-interface OrderLine { roID: string; slug: string; stories: number; items: number; air: string | null; status: string | null; ncs?: string; sent_to?: string[] }
+interface OrderLine { 'roID': string; slug: string; stories: number; items: number; air: string | null; status: string | null; 'ncs'?: string; 'sent_to'?: string[] }
 /** One item of a whole order. */
-interface Item { itemID: string; slug: string; objID: string; mosID: string; channel: string; duration: string; status: string | null }
+interface Item { 'itemID': string; slug: string; 'objID': string; 'mosID': string; channel: string; duration: string; status: string | null }
 /** One story of a whole order. */
-interface Story { storyID: string; slug: string; number: string; items: Item[]; status: string | null; body: string | null }
+interface Story { 'storyID': string; slug: string; number: string; items: Item[]; status: string | null; body: string | null }
 /** One whole order (GET /api/mos?order=). */
-interface Order { roID: string; slug: string; channel: string; air: string | null; status: string | null; stories: Story[]; error?: string }
+interface Order { 'roID': string; slug: string; channel: string; air: string | null; status: string | null; stories: Story[]; error?: string }
 /** The reply of GET /api/mos. */
 interface Mos {
-  settings: { mos_id: string; ncs_id: string };
+  settings: { 'mos_id': string; 'ncs_id': string };
   serving: { what: string; serving: boolean }[];
   ports: { lower: number; upper: number; query: number; websocket: number };
   peers: Peer[];
   device: { orders: OrderLine[]; objects: Record<string, any>[] };
-  ncs: { orders: OrderLine[]; objects: Record<string, any>[] };
+  'ncs': { orders: OrderLine[]; objects: Record<string, any>[] };
   counts: Record<string, number>;
-  events: { t: number; msg: string }[];
+  events: { 't': number; 'msg': string }[];
 }
 /** One monitor row (the wire's names). */
-interface Row { n: number; t: number; dir: 'in' | 'out'; peer: string; port: string; kind: string; id: number | null; text: string; did: string }
+interface Row { 'n': number; 't': number; 'dir': 'in' | 'out'; peer: string; port: string; kind: string; id: number | null; text: string; did: string }
 /** The reply of GET /api/mos/monitor. */
 interface Monitor { rows: Row[]; next: number; paused: boolean }
 
@@ -76,7 +76,7 @@ export class MosView {
   private since = 0;
   private paused = false;
   /** The order picked: '' (the TAP's own) or the NCS ID it came from, and its roID. */
-  private picked: { ncs: string; roID: string } | null = null;
+  private picked: { newsroom: string; orderIdentifier: string } | null = null;
   private order: Order | null = null;
   /** The item picked in the TAP's own order (for the control keys). */
   private item: { storyID: string; itemID: string } | null = null;
@@ -200,7 +200,7 @@ export class MosView {
       .then((status: Mos) => { this.online = true; this.status = status; this.render(); })
       .catch(() => { this.online = false; this.status = null; this.render(); });
     if (this.picked) {
-      const query = `order=${encodeURIComponent(this.picked.roID)}${this.picked.ncs ? `&ncs=${encodeURIComponent(this.picked.ncs)}` : ''}`;
+      const query = `order=${encodeURIComponent(this.picked.orderIdentifier)}${this.picked.newsroom ? `&ncs=${encodeURIComponent(this.picked.newsroom)}` : ''}`;
       fetch(`${DAEMON}/api/mos?${query}`, { cache: 'no-store' })
         .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
         .then((order: Order) => { this.order = order.error ? null : order; this.paintOrder(); })
@@ -217,7 +217,7 @@ export class MosView {
     if (dropObject !== undefined) { this.act({ remove_object: dropObject }, `${dropObject} dropped`); return; }
     const pickOrder = target.closest<HTMLElement>('[data-mos-pick]');
     if (pickOrder) {
-      this.picked = { ncs: pickOrder.dataset.mosNcs ?? '', roID: pickOrder.dataset.mosPick! };
+      this.picked = { newsroom: pickOrder.dataset.mosNcs ?? '', orderIdentifier: pickOrder.dataset.mosPick! };
       this.item = null;
       this.poll();
       return;
@@ -234,8 +234,8 @@ export class MosView {
       case 'ids': this.act({ settings: { mos_id: this.value('#mosOwnMos'), ncs_id: this.value('#mosOwnNcs') } }, 'IDs kept'); break;
       case 'add': this.addPeer(); break;
       case 'make-order': this.makeOrder(); break;
-      case 'send-order': if (this.picked && !this.picked.ncs) this.act({ order_send: { roID: this.picked.roID, peer: this.value('#mosOrderPeer'), kind: 'create' } }, 'sent'); else this.say('pick one of the TAP\'s own orders', true); break;
-      case 'ready-order': if (this.picked && !this.picked.ncs) this.act({ order_send: { roID: this.picked.roID, peer: this.value('#mosOrderPeer'), kind: 'ready' } }, 'ready sent'); else this.say('pick one of the TAP\'s own orders', true); break;
+      case 'send-order': if (this.picked && !this.picked.newsroom) this.act({ order_send: { roID: this.picked.orderIdentifier, peer: this.value('#mosOrderPeer'), kind: 'create' } }, 'sent'); else this.say('pick one of the TAP\'s own orders', true); break;
+      case 'ready-order': if (this.picked && !this.picked.newsroom) this.act({ order_send: { roID: this.picked.orderIdentifier, peer: this.value('#mosOrderPeer'), kind: 'ready' } }, 'ready sent'); else this.say('pick one of the TAP\'s own orders', true); break;
       case 'make-object': this.act({ object: { slug: this.value('#mosObjectSlug') || 'New object', type: this.value('#mosObjectType') } }, 'object made'); break;
       case 'ask-all': this.act({ request: { peer: askPeer, kind: 'mosReqAll', pause: '0' } }, 'asked'); break;
       case 'ask-search': this.act({ request: { peer: askPeer, kind: 'mosReqObjList', search: this.value('#mosSearch') } }, 'asked'); break;
@@ -255,16 +255,16 @@ export class MosView {
 
   /** MAKE: a running order with one story and no items, picked. */
   private makeOrder(): void {
-    const roID = this.value('#mosNewOrder') || `RO${Date.now() % 100000}`;
-    this.post('/api/mos', { order: { roID, slug: roID, stories: [{ storyID: `${roID}-1`, slug: 'STORY 1', items: [] }] } })
-      .then(() => { this.picked = { ncs: '', roID }; this.say(`${roID} made`); this.poll(); })
+    const orderIdentifier = this.value('#mosNewOrder') || `RO${Date.now() % 100000}`;
+    this.post('/api/mos', { order: { 'roID': orderIdentifier, slug: orderIdentifier, stories: [{ 'storyID': `${orderIdentifier}-1`, slug: 'STORY 1', items: [] }] } })
+      .then(() => { this.picked = { newsroom: '', orderIdentifier }; this.say(`${orderIdentifier} made`); this.poll(); })
       .catch((failure) => this.say(String(failure), true));
   }
 
   /** A control key: on the picked item of the TAP's own order, to the peer in TO. */
   private control(command: string): void {
-    if (!this.picked || this.picked.ncs || !this.item) { this.say('pick an item of the TAP\'s own order', true); return; }
-    this.act({ control: { peer: this.value('#mosOrderPeer'), roID: this.picked.roID, ...this.item, command } }, `${command} sent`);
+    if (!this.picked || this.picked.newsroom || !this.item) { this.say('pick an item of the TAP\'s own order', true); return; }
+    this.act({ control: { peer: this.value('#mosOrderPeer'), roID: this.picked.orderIdentifier, ...this.item, command } }, `${command} sent`);
   }
 
   /** Paints the modules from the last reply. */
@@ -291,10 +291,10 @@ export class MosView {
       const options = devices.map((peer) => `<option value="${escapeHtml(peer.name)}">${escapeHtml(peer.name)}</option>`).join('') || '<option value="">NO MOS DEVICE</option>';
       if (select.dataset.options !== options) { const chosen = select.value; select.innerHTML = options; select.dataset.options = options; if (chosen) select.value = chosen; }
     }
-    const orderRow = (line: OrderLine, ncs: string) => {
-      const picked = this.picked?.roID === line.roID && this.picked.ncs === ncs;
-      return `<div class="mos-r mos-pick${picked ? ' mos-on' : ''}" data-mos-pick="${escapeHtml(line.roID)}" data-mos-ncs="${escapeHtml(ncs)}"><span class="mos-a">${escapeHtml(line.slug || line.roID)}</span>`
-        + `<span class="snmp-v">${line.stories} ST · ${line.items} IT${line.air ? ` · ${escapeHtml(line.air)}` : ''}${ncs ? ` · ${escapeHtml(ncs)}` : line.sent_to?.length ? ` → ${escapeHtml(line.sent_to.join(', '))}` : ''}</span></div>`;
+    const orderRow = (line: OrderLine, newsroom: string) => {
+      const picked = this.picked?.orderIdentifier === line.roID && this.picked.newsroom === newsroom;
+      return `<div class="mos-r mos-pick${picked ? ' mos-on' : ''}" data-mos-pick="${escapeHtml(line.roID)}" data-mos-ncs="${escapeHtml(newsroom)}"><span class="mos-a">${escapeHtml(line.slug || line.roID)}</span>`
+        + `<span class="snmp-v">${line.stories} ST · ${line.items} IT${line.air ? ` · ${escapeHtml(line.air)}` : ''}${newsroom ? ` · ${escapeHtml(newsroom)}` : line.sent_to?.length ? ` → ${escapeHtml(line.sent_to.join(', '))}` : ''}</span></div>`;
     };
     this.find('[data-mos-device-orders]').innerHTML = status.device.orders.map((line) => orderRow(line, line.ncs ?? '')).join('') || '<div class="mos-r mos-none">NONE YET</div>';
     this.find('[data-mos-own-orders]').innerHTML = status.ncs.orders.map((line) => orderRow(line, '')).join('') || '<div class="mos-r mos-none">NONE: MAKE ONE</div>';
@@ -321,7 +321,7 @@ export class MosView {
 
   /** Paints the picked order: its stories and items with their statuses. */
   private paintOrder(): void {
-    const order = this.order, own = !!this.picked && !this.picked.ncs;
+    const order = this.order, own = !!this.picked && !this.picked.newsroom;
     this.find('[data-mos-order-head]').textContent = order ? `${order.slug || order.roID}${order.air ? ` · ${order.air}` : ''}${order.status ? ` · ${order.status}` : ''}` : 'PICK AN ORDER';
     this.find('[data-mos-controls]').classList.toggle('mos-off', !own);
     this.find('[data-mos-order]').innerHTML = !order ? '' : order.stories.map((story) =>
@@ -376,11 +376,11 @@ export class MosView {
     const does = 'MOS (Media Object Server protocol) 2.8.5 and 4.0 both ways: the TAP a MOS device and a newsroom system';
     const key = (hovered as HTMLElement).closest<HTMLElement>('[data-mos]')?.dataset.mos;
     const control = (hovered as HTMLElement).closest<HTMLElement>('[data-mos-control]')?.dataset.mosControl;
-    if (control) return { module: 'MOS RUNNING ORDERS', does, control, value: this.item?.itemID ?? '', method: 'POST', path: '/api/mos', body: { control: { peer: '…', roID: this.picked?.roID ?? '…', storyID: this.item?.storyID ?? '…', itemID: this.item?.itemID ?? '…', command: control } } };
+    if (control) return { module: 'MOS RUNNING ORDERS', does, control, value: this.item?.itemID ?? '', method: 'POST', path: '/api/mos', body: { control: { peer: '…', roID: this.picked?.orderIdentifier ?? '…', storyID: this.item?.storyID ?? '…', itemID: this.item?.itemID ?? '…', command: control } } };
     switch (key) {
       case 'ids': return { module: 'MOS LINK', does, control: 'KEEP IDS', value: this.status?.settings.mos_id ?? '', method: 'POST', path: '/api/mos', body: { settings: { mos_id: '…', ncs_id: '…' } }, read: '/api/mos → settings' };
       case 'add': return { module: 'MOS LINK', does, control: 'ADD', value: '', method: 'POST', path: '/api/mos', body: { peer: { name: '…', host: '…', role: 'mos', id: '…', websocket: 0 } }, read: '/api/mos → peers' };
-      case 'send-order': return { module: 'MOS RUNNING ORDERS', does, control: 'SEND', value: this.picked?.roID ?? '', method: 'POST', path: '/api/mos', body: { order_send: { roID: this.picked?.roID ?? '…', peer: '…', kind: 'create' } } };
+      case 'send-order': return { module: 'MOS RUNNING ORDERS', does, control: 'SEND', value: this.picked?.orderIdentifier ?? '', method: 'POST', path: '/api/mos', body: { order_send: { roID: this.picked?.orderIdentifier ?? '…', peer: '…', kind: 'create' } } };
       case 'make-object': return { module: 'MOS OBJECTS', does, control: 'MAKE', value: '', method: 'POST', path: '/api/mos', body: { object: { slug: '…', type: 'VIDEO' } }, read: '/api/mos → device.objects' };
       case 'pause': case 'clear': return { module: 'MOS MONITOR', does: 'Every MOS message in and out, five minutes', control: key.toUpperCase(), value: key === 'pause' ? String(this.paused) : '', method: 'POST', path: '/api/mos/monitor', body: key === 'pause' ? { pause: !this.paused } : { clear: true }, read: '/api/mos/monitor → paused' };
     }
