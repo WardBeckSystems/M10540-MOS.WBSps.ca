@@ -1,11 +1,64 @@
 {
   "views": [
-    {"view": "discovery", "tab": "MOS", "minModules": 4, "models": ["M10540"], "selectors": {".mos-link": 1, ".mos-orders": 1, ".mos-objects": 1, ".mos-mon": 1, "#mosOwnMos": 1}}
+    {
+      "view": "discovery",
+      "tab": "MOS",
+      "minModules": 2,
+      "models": [
+        "M10540"
+      ],
+      "selectors": {
+        ".mos-link": 1,
+        ".mos-orders": 1,
+        "#mosOwnMos": 1
+      }
+    },
+    {
+      "view": "discovery",
+      "tab": "MOS 2",
+      "minModules": 2,
+      "models": [
+        "M10540"
+      ],
+      "selectors": {
+        ".mos-objects": 1,
+        ".mos-mon": 1
+      }
+    }
   ],
-  "rust": {"crates": ["wbs-mos"]},
+  "rust": {
+    "crates": [
+      "wbs-mos"
+    ]
+  },
   "api": [
-    {"path": "/api/mos", "keys": ["settings", "serving", "ports", "peers", "device", "ncs", "counts", "events"]},
-    {"path": "/api/mos/monitor", "keys": ["rows", "next", "paused"]},
-    {"path": "/api/mos/timeline", "keys": ["now_ms", "marks"]}
+    {
+      "path": "/api/mos",
+      "keys": [
+        "settings",
+        "serving",
+        "ports",
+        "peers",
+        "device",
+        "ncs",
+        "counts",
+        "events"
+      ]
+    },
+    {
+      "path": "/api/mos/monitor",
+      "keys": [
+        "rows",
+        "next",
+        "paused"
+      ]
+    },
+    {
+      "path": "/api/mos/timeline",
+      "keys": [
+        "now_ms",
+        "marks"
+      ]
+    }
   ]
 }
