@@ -22,12 +22,12 @@
         "out": "data"
       },
       "guide": [
-        "WATCH the ports: TCP 10540 · 10541 · 10542 and the WEBSOCKET 10543.",
-        "TYPE the MOS ID and the NCS ID of this TAP.",
+        "TYPE the MOS ID and NCS ID.",
         "PUSH KEEP IDS.",
-        "TYPE HOST and ITS ID of a MOS device or a newsroom system.",
+        "TYPE HOST and ITS ID of a peer.",
+        "PICK what IT IS.",
         "PUSH ADD.",
-        "WATCH its lamps light: LOWER, UPPER, QUERY."
+        "WATCH it under PEERS."
       ]
     },
     {
@@ -52,14 +52,13 @@
         "out": "data"
       },
       "guide": [
-        "WATCH FROM NEWSROOMS fill when a newsroom system sends its running order.",
+        "WATCH FROM NEWSROOMS for their running orders.",
         "TYPE a NEW ORDER ID.",
         "PUSH MAKE.",
         "PICK a MOS device in TO.",
         "PUSH SEND.",
-        "PICK an item.",
-        "PUSH CUE, READY, PLAY or STOP.",
-        "WATCH its status come back."
+        "PICK an item, then PUSH PLAY.",
+        "WATCH its status beside it."
       ]
     },
     {
@@ -86,7 +85,6 @@
       "guide": [
         "TYPE a SLUG.",
         "PUSH MAKE.",
-        "WATCH each newsroom system get it.",
         "PICK a MOS device in ASK.",
         "PUSH ALL.",
         "WATCH FROM MOS DEVICES fill."
@@ -114,11 +112,10 @@
         "out": "none"
       },
       "guide": [
-        "WATCH a new IN line.",
-        "WATCH the OUT line with the answer.",
         "PICK a line.",
-        "WATCH its whole message.",
-        "PUSH PAUSE to hold the lines."
+        "WATCH its whole message below.",
+        "PUSH PAUSE.",
+        "WATCH the lines stop."
       ]
     }
   ]

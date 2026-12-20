@@ -51,24 +51,37 @@ Open the XTM at [#discovery](https://xtm.wbsps.ca/#discovery). The [Ward-Beck Au
 
 **M10540 MOS Link**
 
-1. TYPE the MOS ID and the NCS ID of this TAP. PUSH KEEP IDS.
-2. TYPE HOST and ITS ID of a MOS device or a newsroom system, PICK what it is. PUSH ADD.
-3. WATCH its lamps light: LOWER, UPPER, QUERY. A newsroom system that calls in is added by itself.
+1. TYPE the MOS ID and NCS ID.
+2. PUSH KEEP IDS.
+3. TYPE HOST and ITS ID of a peer.
+4. PICK what IT IS.
+5. PUSH ADD.
+6. WATCH it under PEERS.
 
 **M10540 MOS Running Orders**
 
-1. WATCH FROM NEWSROOMS fill when a newsroom system sends its running order.
-2. TYPE a NEW ORDER ID. PUSH MAKE. PICK a MOS device in TO. PUSH SEND.
-3. PICK an item. PUSH CUE, READY, PLAY or STOP. WATCH its status come back.
+1. WATCH FROM NEWSROOMS for their running orders.
+2. TYPE a NEW ORDER ID.
+3. PUSH MAKE.
+4. PICK a MOS device in TO.
+5. PUSH SEND.
+6. PICK an item, then PUSH PLAY.
+7. WATCH its status beside it.
 
 **M10540 MOS Objects**
 
-1. TYPE a SLUG. PUSH MAKE. Each newsroom system gets it.
-2. PICK a MOS device in ASK. PUSH ALL, FIND or INFO.
+1. TYPE a SLUG.
+2. PUSH MAKE.
+3. PICK a MOS device in ASK.
+4. PUSH ALL.
+5. WATCH FROM MOS DEVICES fill.
 
 **M10540 MOS Monitor**
 
-1. WATCH each message in and out. PICK a line to read the whole message. PUSH PAUSE to hold the lines.
+1. PICK a line.
+2. WATCH its whole message below.
+3. PUSH PAUSE.
+4. WATCH the lines stop.
 <!-- /made:use -->
 
 ## API
