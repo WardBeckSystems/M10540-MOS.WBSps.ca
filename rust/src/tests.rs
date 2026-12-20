@@ -221,14 +221,11 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
         .is_err(),
         "a machine that did not send the order"
     );
-    let raw_get = |extra: &str| {
+    let raw_get = |host: &str, extra: &str| {
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", websocket)).unwrap();
         std::io::Write::write_all(
             &mut stream,
-            format!(
-                "GET /mos/media/clip.wav HTTP/1.1\r\nHost: 127.0.0.1:{websocket}\r\n{extra}\r\n"
-            )
-            .as_bytes(),
+            format!("GET /mos/media/clip.wav HTTP/1.1\r\nHost: {host}\r\n{extra}\r\n").as_bytes(),
         )
         .unwrap();
         let mut answer = Vec::new();
@@ -240,12 +237,32 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
             .to_string()
     };
     assert!(
-        raw_get("").contains("200"),
+        raw_get(&format!("127.0.0.1:{websocket}"), "").contains("200"),
         "a program with no Origin gets the file"
     );
     assert!(
-        raw_get("Origin: https://evil.example\r\n").contains("403"),
+        raw_get(
+            &format!("127.0.0.1:{websocket}"),
+            "Origin: https://evil.example\r\n"
+        )
+        .contains("403"),
         "a page of another site does not"
+    );
+    // a rebound name (DNS (Domain Name System) rebinding): no Origin, but a Host that is not this machine
+    assert!(
+        raw_get("rebound.example", "").contains("403"),
+        "a rebound Host gets no file"
+    );
+    let mut rebound = tungstenite::client::IntoClientRequest::into_client_request(format!(
+        "ws://127.0.0.1:{websocket}/mos/Communication?mosID=x&ncsID=y&channel=ro"
+    ))
+    .unwrap();
+    rebound
+        .headers_mut()
+        .insert("Host", "rebound.example".parse().unwrap());
+    assert!(
+        tungstenite::connect(rebound).is_err(),
+        "a rebound Host opens no MOS channel"
     );
     let mut hostile = tungstenite::client::IntoClientRequest::into_client_request(format!(
         "ws://127.0.0.1:{websocket}/mos/Communication?mosID=x&ncsID=y&channel=ro"
