@@ -52,12 +52,12 @@
         "out": "data"
       },
       "guide": [
-        "WATCH FROM NEWSROOMS for their running orders.",
         "TYPE a NEW ORDER ID.",
         "PUSH MAKE.",
         "PICK a MOS device in TO.",
         "PUSH SEND.",
-        "PICK an item, then PUSH PLAY.",
+        "PICK an item.",
+        "PUSH PLAY.",
         "WATCH its status beside it."
       ]
     },

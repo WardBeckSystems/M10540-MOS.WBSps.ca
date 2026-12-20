@@ -60,12 +60,12 @@ Open the XTM at [#discovery](https://xtm.wbsps.ca/#discovery). The [Ward-Beck Au
 
 **M10540 MOS Running Orders**
 
-1. WATCH FROM NEWSROOMS for their running orders.
-2. TYPE a NEW ORDER ID.
-3. PUSH MAKE.
-4. PICK a MOS device in TO.
-5. PUSH SEND.
-6. PICK an item, then PUSH PLAY.
+1. TYPE a NEW ORDER ID.
+2. PUSH MAKE.
+3. PICK a MOS device in TO.
+4. PUSH SEND.
+5. PICK an item.
+6. PUSH PLAY.
 7. WATCH its status beside it.
 
 **M10540 MOS Objects**
