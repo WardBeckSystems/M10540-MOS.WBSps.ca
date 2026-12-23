@@ -81,6 +81,8 @@ export class MosView {
   /** The order picked: '' (the TAP's own) or the NCS ID it came from, and its roID. */
   private picked: { newsroom: string; orderIdentifier: string } | null = null;
   private order: Order | null = null;
+  /** The version of a Tap that answers but has no MOS (Media Object Server protocol); '' else. */
+  private versionWithoutMos = '';
   /** The item picked in the TAP's own order (for the control keys). */
   private item: { storyID: string; itemID: string } | null = null;
   /** The monitor rows by number. Why: a pick shows the whole message. */
@@ -198,12 +200,26 @@ export class MosView {
     this.post('/api/mos', body).then(() => { this.say(done); this.poll(); }).catch((failure) => this.say(String(failure), true));
   }
 
+  /** Gives the version of the Tap from GET /api/version; '' when no Tap answers. */
+  private tapVersion(): Promise<string> {
+    return fetch(`${DAEMON}/api/version`, { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
+      .then((reply: { tap_version?: string }) => reply.tap_version ?? '')
+      .catch(() => '');
+  }
+
   /** Reads GET /api/mos (and the picked order) and paints. Why: its timer calls it while the modules show. */
   private poll(): void {
     fetch(`${DAEMON}/api/mos`, { cache: 'no-store' })
       .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
-      .then((status: Mos) => { this.online = true; this.status = status; this.render(); })
-      .catch(() => { this.online = false; this.status = null; this.render(); });
+      .then((status: Mos) => { this.online = true; this.versionWithoutMos = ''; this.status = status; this.render(); })
+      .catch(async (failure) => {
+        // 404: something answers, but has no /api/mos. A Tap that gives its version is there and too old for MOS.
+        this.versionWithoutMos = failure === 404 ? await this.tapVersion() : '';
+        this.online = false;
+        this.status = null;
+        this.render();
+      });
     if (this.picked) {
       const query = `order=${encodeURIComponent(this.picked.orderIdentifier)}${this.picked.newsroom ? `&ncs=${encodeURIComponent(this.picked.newsroom)}` : ''}`;
       fetch(`${DAEMON}/api/mos?${query}`, { cache: 'no-store' })
@@ -277,7 +293,8 @@ export class MosView {
     const status = this.status;
     const where = this.find('[data-mos-where]');
     if (this.online === false || !status) {
-      where.textContent = this.online === false ? 'NO TAP' : '';
+      // not "NO TAP" for a Tap that runs: a press on NO TAP offers a download (issue 5)
+      where.textContent = this.versionWithoutMos ? `TAP ${this.versionWithoutMos} HAS NO MOS · UPDATE` : this.online === false ? 'NO TAP' : '';
       return;
     }
     for (const [selector, value] of [['#mosOwnMos', status.settings.mos_id], ['#mosOwnNcs', status.settings.ncs_id]] as const) {
