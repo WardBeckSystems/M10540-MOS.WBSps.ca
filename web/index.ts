@@ -100,7 +100,7 @@ export class MosView {
         <div class="mos-card">
           <div class="mos-row2"><label class="mos-field">MOS ID<input id="mosOwnMos" spellcheck="false" autocomplete="off"></label>
             <label class="mos-field">NCS ID<input id="mosOwnNcs" spellcheck="false" autocomplete="off"></label></div>
-          <div class="mos-keys"><button type="button" class="dv-key" data-mos="ids" title="Keep these IDs: the TAP's MOS ID as a MOS device, its NCS ID as a newsroom system">KEEP IDS</button></div>
+          <div class="mos-keys"><button type="button" class="wbs-key dv-key" data-mos="ids" title="Keep these IDs: the TAP's MOS ID as a MOS device, its NCS ID as a newsroom system">KEEP IDS</button></div>
           <div class="mos-state" data-mos-where></div>
           <div class="mos-counts" data-mos-counts></div>
           <div class="mos-head">PEERS</div>
@@ -110,7 +110,7 @@ export class MosView {
             <label class="mos-field">ITS ID<input id="mosPeerId" placeholder="cg1.newsroom" spellcheck="false" autocomplete="off"></label></div>
           <div class="mos-row2"><label class="mos-field">IT IS<select id="mosPeerRole"><option value="mos">A MOS DEVICE</option><option value="ncs">A NEWSROOM (NCS)</option></select></label>
             <label class="mos-field">4.0 WEBSOCKET PORT<input id="mosPeerWebsocket" inputmode="numeric" placeholder="none: TCP" autocomplete="off"></label></div>
-          <div class="mos-keys"><button type="button" class="dv-key" data-mos="add">ADD</button></div>
+          <div class="mos-keys"><button type="button" class="wbs-key dv-key" data-mos="add">ADD</button></div>
           <pre class="mos-log" data-mos-log aria-live="polite"></pre>
         </div>
         <i class="dv-screw dv-screw-bottom"></i>
@@ -124,16 +124,16 @@ export class MosView {
           <div class="snmp-tree mos-list" data-mos-own-orders></div>
           <div class="mos-row2"><label class="mos-field">NEW ORDER ID<input id="mosNewOrder" placeholder="SIX-O-CLOCK" spellcheck="false" autocomplete="off"></label>
             <label class="mos-field">TO<select id="mosOrderPeer"></select></label></div>
-          <div class="mos-keys"><button type="button" class="dv-key" data-mos="make-order" title="A new running order with one story">MAKE</button>
-            <button type="button" class="dv-key" data-mos="send-order" title="Send the picked order to the MOS device (roCreate)">SEND</button>
-            <button type="button" class="dv-key" data-mos="ready-order" title="roReadyToAir READY">READY</button></div>
+          <div class="mos-keys"><button type="button" class="wbs-key dv-key" data-mos="make-order" title="A new running order with one story">MAKE</button>
+            <button type="button" class="wbs-key dv-key" data-mos="send-order" title="Send the picked order to the MOS device (roCreate)">SEND</button>
+            <button type="button" class="wbs-key dv-key" data-mos="ready-order" title="roReadyToAir READY">READY</button></div>
           <div class="mos-head" data-mos-order-head>PICK AN ORDER</div>
           <div class="snmp-tree mos-order" data-mos-order></div>
           <div class="mos-keys" data-mos-controls>
-            <button type="button" class="dv-key" data-mos-control="CUE" title="roItemCue">CUE</button>
-            <button type="button" class="dv-key" data-mos-control="READY" title="roCtrl READY">READY</button>
-            <button type="button" class="dv-key" data-mos-control="EXECUTE" title="roCtrl EXECUTE">PLAY</button>
-            <button type="button" class="dv-key" data-mos-control="STOP" title="roCtrl STOP">STOP</button></div>
+            <button type="button" class="wbs-key dv-key" data-mos-control="CUE" title="roItemCue">CUE</button>
+            <button type="button" class="wbs-key dv-key" data-mos-control="READY" title="roCtrl READY">READY</button>
+            <button type="button" class="wbs-key dv-key" data-mos-control="EXECUTE" title="roCtrl EXECUTE">PLAY</button>
+            <button type="button" class="wbs-key dv-key" data-mos-control="STOP" title="roCtrl STOP">STOP</button></div>
           <div class="mos-state" data-mos-order-said></div>
         </div>
         <i class="dv-screw dv-screw-bottom"></i>
@@ -145,23 +145,23 @@ export class MosView {
           <div class="snmp-tree mos-list" data-mos-own-objects></div>
           <div class="mos-row2"><label class="mos-field">SLUG<input id="mosObjectSlug" placeholder="Opening clip" spellcheck="false" autocomplete="off"></label>
             <label class="mos-field">TYPE<select id="mosObjectType"><option>AUDIO</option><option>VIDEO</option><option>STILL</option><option>OTHER</option></select></label></div>
-          <div class="mos-keys"><button type="button" class="dv-key" data-mos="make-object" title="A new object: each newsroom system is told (mosObj)">MAKE</button></div>
+          <div class="mos-keys"><button type="button" class="wbs-key dv-key" data-mos="make-object" title="A new object: each newsroom system is told (mosObj)">MAKE</button></div>
           <div class="mos-head">COPIED HERE</div>
           <div class="snmp-tree mos-list" data-mos-copies></div>
           <div class="mos-head">FROM MOS DEVICES</div>
           <div class="snmp-tree mos-list" data-mos-their-objects></div>
           <div class="mos-row2"><label class="mos-field">ASK<select id="mosAskPeer"></select></label>
             <label class="mos-field">SEARCH<input id="mosSearch" placeholder="words" spellcheck="false" autocomplete="off"></label></div>
-          <div class="mos-keys"><button type="button" class="dv-key" data-mos="ask-all" title="mosReqAll: every object of the device">ALL</button>
-            <button type="button" class="dv-key" data-mos="ask-search" title="mosReqObjList: the device's search">FIND</button>
-            <button type="button" class="dv-key" data-mos="ask-machine" title="reqMachInfo">INFO</button></div>
+          <div class="mos-keys"><button type="button" class="wbs-key dv-key" data-mos="ask-all" title="mosReqAll: every object of the device">ALL</button>
+            <button type="button" class="wbs-key dv-key" data-mos="ask-search" title="mosReqObjList: the device's search">FIND</button>
+            <button type="button" class="wbs-key dv-key" data-mos="ask-machine" title="reqMachInfo">INFO</button></div>
         </div>
         <i class="dv-screw dv-screw-bottom"></i>
       </section>
       <section class="dv-m498 mos-mod mos-mon" data-rack-group="MOS" data-rack-units="4" style="--rack-units:4" aria-label="MOS MONITOR">
         ${top}<div class="wbs-mod-does">MONITOR</div>
-        <div class="mos-keys"><button type="button" class="dv-key" data-mos="pause" aria-pressed="false">PAUSE</button>
-          <button type="button" class="dv-key" data-mos="clear">CLEAR</button></div>
+        <div class="mos-keys"><button type="button" class="wbs-key dv-key" data-mos="pause" aria-pressed="false">PAUSE</button>
+          <button type="button" class="wbs-key dv-key" data-mos="clear">CLEAR</button></div>
         <div class="snmp-tree mos-strip" data-mos-strip></div>
         <pre class="mos-xml" data-mos-xml></pre>
         <i class="dv-screw dv-screw-bottom"></i>
