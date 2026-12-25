@@ -25,8 +25,18 @@ Profiles 0 to 7, from the MOS 4.0 and 2.8.5 documents (no code of another MOS li
 | 3 search and creation | mosObjCreate, mosReqObjAction (NEW, UPDATE, DELETE), mosItemReplace, mosReqSearchableSchema, mosListSearchableSchema, mosReqObjList (general search and simple searchField paths), mosObjList |
 | 4 story bodies | roStorySend |
 | 5 item control | roCtrl (READY, EXECUTE, PAUSE, STOP, SIGNAL at the order, story or item), roItemCue |
-| 6 redirection | fully qualified MOS IDs (`wbs.<machine>.mos`); an item of another machine that comes with an http:// `<objPath>` on the machine that sent the order is copied into the media folder (streamed, at most 4 GiB, 4 at a time, 256 kept; no local paths, no other machine) and kept as one of the Tap's objects; the Tap's own files are served as `GET /mos/media/<file>` on the WebSocket port, and an object made with a `file` carries that `<objPaths>`; the media files and the WebSocket check the Host and the Origin as the Tap's other module ports do |
+| 6 redirection | fully qualified MOS IDs (`wbs.<machine>.mos`); copies of other machines' objects (see "Redirection") |
 | 7 story editing by the MOS | roReqStoryAction (NEW, UPDATE, DELETE, MOVE), passed on to every device the order went to |
+
+Redirection (profile 6):
+
+- An item of a running order can name an object that another machine holds, with an `http://` `<objPath>`.
+- The Tap copies the file only from the machine that sent the running order. It does not take local paths.
+- The copy goes into the media folder. The Tap keeps it as one of its own objects.
+- Limits: 4 GiB for each file, 4 copies at a time, 256 copies kept.
+- The Tap serves its own files as `GET /mos/media/<file>` on the WebSocket port. An object made with a `file` field
+  carries that `<objPaths>`.
+- The media files and the WebSocket check the Host and the Origin, as the other module ports of the Tap do.
 
 The wire:
 
@@ -84,6 +94,14 @@ Open the XTM at [#discovery](https://xtm.wbsps.ca/#discovery). The [Ward-Beck Au
 4. WATCH the lines stop.
 <!-- /made:use -->
 
+## Ins and outs
+
+<!-- made:io -->
+M10540: in: data only, no audio; out: data only, no audio.
+
+M10540: in: data only, no audio; out: nothing.
+<!-- /made:io -->
+
 ## API
 
 ```
@@ -96,5 +114,271 @@ POST /api/mos                     {"settings"} | {"peer"} | {"remove_peer"} | {"
 POST /api/mos/monitor             {"pause": true|false} | {"clear": true}
 ```
 
+The `POST /api/mos` bodies. Send one key in each body; `settings`, `peer` and `remove_peer` can be together.
+
+| Body | Fields |
+|---|---|
+| `{"settings"}` | `mos_id`, `ncs_id` (max. 128 characters each) |
+| `{"peer"}` | `name`, `host`, `role` (`"ncs"` or `"mos"`), `id`, `lower`, `upper`, `query`, `websocket` (0: TCP), `heartbeat_seconds` (30; 0: none). `host` and `id` are necessary. |
+| `{"remove_peer"}` | the name of the peer |
+| `{"send"}` | `peer`, `xml` (a message body, or a whole `<mos>` message) |
+| `{"request"}` | `peer`, `kind`: `heartbeat`, `keepAlive`, `reqMachInfo`, `mosReqAll`, `mosReqObj`, `roReq`, `roReqAll`, `mosReqObjList`, `mosReqSearchableSchema`, `mosObjCreate`, `mosReqObjAction`, `roReadyToAir`, and the fields of that message |
+| `{"order"}` | `roID`, `slug`, `channel`, `start`, `duration`, `stories` (or `xml`); `peer` also sends a new order |
+| `{"order_send"}` | `roID`, `peer`, `kind`: `create` (default), `replace`, `delete`, `ready`, `not ready`, `metadata`, `list` |
+| `{"control"}` | `peer`, `roID`, `storyID`, `itemID`, `command`: `CUE`, `READY`, `EXECUTE`, `PAUSE`, `STOP`, `SIGNAL` |
+| `{"object"}` | `objID`, `slug`, `type`, `tb`, `dur`, `group`, `abstract`, `description`, `air`, `file` (or `xml`) |
+| `{"remove_object"}` | the `objID` |
+| `{"status"}` | `ncs`, `roID`, `storyID`, `itemID`, `objID`, `channel`, `status` (default `PLAY`) |
+
+Settings in the environment of the Tap:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WBS_MOS_LOWER`, `WBS_MOS_UPPER`, `WBS_MOS_QUERY` | 10540, 10541, 10542 | The TCP (Transmission Control Protocol) ports |
+| `WBS_MOS_WEBSOCKET` | 10543 | The MOS 4.0 WebSocket port |
+| `WBS_MOS_LIVE` | not set | `1` opens the ports to the network |
+| `WBS_MOS_FILE` | `mos.json` beside the Tap log | The saved settings, peers, objects and running orders |
+| `WBS_MOS_MEDIA` | `mos-media` beside the Tap log | The media folder |
+| `WBS_MOS_MEDIA_BASE` | `http://<host>.local:<WebSocket port>/mos/media/` | The address that other machines copy the Tap's files from |
+
 `rust/src/lib.rs` says each field. `cargo test -p wbs-mos` runs the Tap as a newsroom system against itself as a MOS
 device over real sockets, TCP and WebSocket.
+
+## Hooks and handles
+
+<!-- made:hooks -->
+### DSP and engine
+
+Crate [`wbs-mos`](https://github.com/WardBeckSystems/M10540-MOS.WBSps.ca/tree/main/rust/src)
+
+<details>
+<summary>129 public items</summary>
+
+| Public item | What it does |
+|---|---|
+| `const PROFILES: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7]` (`handle`) | The profiles the Tap does (MOS 4.0: 0 basic, 1 objects, 2 running orders, 3 object search and creation, 4 story bodies, 5 item control, 7 story editing by the MOS). |
+| `struct Origin` (`handle`) | Where a message came from: the socket and the port, and the address of the other end. |
+| `fn side_of(message: &Message) -> (Role, String)` (`handle`) | Which of its two machines the Tap is for this message, and the ID of the other end. |
+| `fn peer_name(role: Role, identifier: &str, address: &str) -> String` (`handle`) | Gives the name of the peer with this role and ID, and makes a found peer (at the address it called from) when there is none. |
+| `fn receive(origin: &Origin, message: &Message) -> Vec<Message>` (`handle`) | Takes one message that came in and gives what goes back on its socket. |
+| `fn machine_information(role: Role) -> Element` (`handle`) | listMachInfo of the Tap: the machine, and the profiles it does as this role. |
+| `fn create_object(fields: &Element, update: Option<&str>) -> Result<Element, String>` (`handle`) | Makes (or, with `update`, changes) one of the Tap's objects from the fields given, and keeps it. |
+| `fn search(request: &Element) -> Element` (`handle`) | The search of profile 3 (mosReqObjList): the general search's words, and each searchField of the form /mosObj/&lt;field>[contains(…,'value')] or […='value'] … |
+| `fn send_to(peer: &str, body: Element) -> Result<i64, String>` (`handle`) | Sends a body to a peer, in the envelope of the Tap's role to it, with the next messageID. |
+| `fn send_raw(peer: &str, text: &str) -> Result<i64, String>` (`handle`) | POST {"send": {peer, xml}}: a body (wrapped and numbered here) or a whole &lt;mos> message (sent as it is). |
+| `fn request(ask: &Value) -> Result<i64, String>` (`handle`) | POST {"request": {peer, kind, …}}: one of the Tap's requests, built from its fields. |
+| `fn make_order(value: &Value) -> Result<Value, String>` (`handle`) | POST {"order": …}: makes or changes one of the Tap's own running orders. - {"xml": "&lt;roCreate>…"} or "&lt;roReplace>…": the whole order. - {"xml" … |
+| `fn send_order(value: &Value) -> Result<Value, String>` (`handle`) | POST {"order_send": {roID, peer, kind}}: kind "create" (roCreate, the default), "replace", "delete", "ready" (roReadyToAir READY), "not ready", "metadata" … |
+| `fn send_control(value: &Value) -> Result<Value, String>` (`handle`) | POST {"control": {peer, roID, storyID, itemID, command}}: roCtrl (READY, EXECUTE, PAUSE, STOP, SIGNAL) at the level the IDs give; command "CUE" sends roItemCue … |
+| `fn send_status(value: &Value) -> Result<Value, String>` (`handle`) | POST {"status": {ncs, roID, storyID, itemID, objID, channel, status}}: the Tap, as a MOS device, tells an NCS the status of an item (or a story, or the order … |
+| `fn make_object(value: &Value) -> Result<Value, String>` (`handle`) | POST {"object": {…}}: makes or changes one of the Tap's objects ({"xml": "&lt;mosObj>…"} or {objID?, slug, type, `tb`, `dur`, group, abstract, description … |
+| `fn remove_object(object_id: &str) -> Result<Value, String>` (`handle`) | POST {"remove_object": objID}: deletes one of the Tap's objects and tells each NCS (status DELETED). |
+| `fn port_for(body: &Element) -> Port` (`handle`) | The port a body goes on. |
+| `const ANSWER_SECONDS: u64 = 10` (`link`) | How long a sent message waits for its answer. |
+| `const TRIES: u32 = 3` (`link`) | How many times a message goes before the Tap gives up on it. |
+| `struct Queue` (`link`) | The Tap's messages waiting for one peer and port. |
+| `fn send(peer: &str, message: Message) -> Result<(), String>` (`link`) | Queues a message for a peer on the port of its kind. |
+| `fn peers_changed()` (`link`) | The peers changed: queues of removed peers end; peers with a heartbeat get their queues (and threads) now. |
+| `fn serving() -> Vec<(String, bool)>` (`link`) | (what, serving) of each listener. |
+| `fn links() -> BTreeMap<String, Value>` (`link`) | The links of each peer for the face: each port's state and counts. |
+| `fn start()` (`link`) | Starts the listeners and the queues of the saved peers. |
+| `enum Port` (`message`) | A port of MOS. |
+| `const ALL: [Port; 3] = [Port::Lower, Port::Upper, Port::Query]` (`message`, `Port`) | – |
+| `fn default_number(self) -> u16` (`message`, `Port`) | The specification's default number. |
+| `fn name(self) -> &'static str` (`message`, `Port`) | The name used in the API (Application Programming Interface), the settings and the face. |
+| `fn channel(self) -> &'static str` (`message`, `Port`) | The MOS 4.0 WebSocket channel of this port ("mom", "ro", "aux"). |
+| `fn from_name(name: &str) -> Option<Port>` (`message`, `Port`) | – |
+| `fn port_of(kind: &str) -> Port` (`message`) | Gives the port a message of this kind travels on. |
+| `fn is_answer(kind: &str) -> bool` (`message`) | True for the kinds that answer another message (a sender waits for one of these, and they are never answered). |
+| `struct Message` (`message`) | One message: the envelope's identifiers and its body. |
+| `fn new(mos_id: &str, newsroom_id: &str, message_id: Option<i64>, body: Element) -> Self` (`message`, `Message`) | – |
+| `fn kind(&self) -> &str` (`message`, `Message`) | The kind: the name of the body. |
+| `fn parse(text: &str) -> Result<Message, String>` (`message`, `Message`) | Reads a message from its XML text. |
+| `fn to_xml(&self) -> String` (`message`, `Message`) | Writes the message as XML text: the envelope in the specification's order, then the body. |
+| `fn now_text() -> String` (`message`) | Gives now in the specification's time format, in universal time: year-month-dayThours:minutes:seconds,dddZ. |
+| `fn time_text(seconds_since_1970: f64) -> String` (`message`) | Gives a moment (seconds since 1970, universal time) in the specification's format. |
+| `fn parse_time(text: &str) -> Option<f64>` (`message`) | Reads a time in the specification's format (year-month-day'T'hours:minutes:seconds[,ddd][Z \| ±hours:minutes], a "." for the "," too) into seconds since 1970 … |
+| `fn duration_seconds(samples: &str, time_base: &str) -> Option<f64>` (`message`) | Gives a duration in seconds from a MOS duration: objDur samples at objTB samples a second. |
+| `fn plug()` | Plug MOS into the host. |
+| `struct RunningOrder` (`running`) | One running order. |
+| `fn from_message(body: &Element) -> Result<RunningOrder, String>` (`running`, `RunningOrder`) | A running order from roCreate or roReplace (or roList): its fields, then its stories. |
+| `fn id(&self) -> String` (`running`, `RunningOrder`) | Its roID. |
+| `fn slug(&self) -> String` (`running`, `RunningOrder`) | Its roSlug. |
+| `fn replace_metadata(&mut self, body: &Element)` (`running`, `RunningOrder`) | Replaces the fields (roMetadataReplace), keeping the stories. |
+| `fn to_message(&self, name: &str) -> Element` (`running`, `RunningOrder`) | The order as roList (or as the body of roCreate / roReplace when `name` says so). |
+| `fn summary(&self) -> Element` (`running`, `RunningOrder`) | The order as roListAll's `<ro>`: the fields only. |
+| `fn insert_stories(&mut self, before: Option<&str>, stories: Vec<Element>) -> Result<(), String>` (`running`, `RunningOrder`) | Inserts stories before `before` ("" or None: at the end). |
+| `fn replace_story(&mut self, identifier: &str, stories: Vec<Element>) -> Result<(), String>` (`running`, `RunningOrder`) | Replaces one story with others. |
+| `fn move_stories(&mut self, identifiers: &[String], before: Option<&str>) -> Result<(), String>` (`running`, `RunningOrder`) | Moves stories, in the order given, before `before` ("" or None: to the end). |
+| `fn delete_stories(&mut self, identifiers: &[String]) -> Result<(), String>` (`running`, `RunningOrder`) | Deletes stories. |
+| `fn swap_stories(&mut self, first: &str, second: &str) -> Result<(), String>` (`running`, `RunningOrder`) | Swaps two stories. |
+| `fn insert_items(&mut self, story: &str, before: Option<&str>, new_items: Vec<Element>) -> Result<(), String>` (`running`, `RunningOrder`) | Inserts items into a story before `before` ("" or None: at the end). |
+| `fn replace_item(&mut self, story: &str, identifier: &str, new_items: Vec<Element>) -> Result<(), String>` (`running`, `RunningOrder`) | Replaces one item of a story with others. |
+| `fn move_items(&mut self, story: &str, identifiers: &[String], before: Option<&str>) -> Result<(), String>` (`running`, `RunningOrder`) | Moves items of a story, in the order given, before `before` ("" or None: to the end). |
+| `fn delete_items(&mut self, story: &str, identifiers: &[String]) -> Result<(), String>` (`running`, `RunningOrder`) | Deletes items of a story. |
+| `fn swap_items(&mut self, story: &str, first: &str, second: &str) -> Result<(), String>` (`running`, `RunningOrder`) | Swaps two items of a story. |
+| `fn element_action(&mut self, body: &Element) -> Result<(), String>` (`running`, `RunningOrder`) | Applies roElementAction. |
+| `fn legacy_action(&mut self, body: &Element) -> Result<(), String>` (`running`, `RunningOrder`) | Applies one of the single-purpose story and item messages of MOS 2.8 (4.0 never sends them, but takes them). |
+| `fn item_replace(&mut self, story: &str, item: Element) -> Result<(), String>` (`running`, `RunningOrder`) | Applies mosItemReplace: the item of that ID in that story, replaced whole (as the specification says). |
+| `fn set_status(&mut self, body: &Element)` (`running`, `RunningOrder`) | Keeps a status from roElementStat (element `RO`, `STORY` or `ITEM`). |
+| `fn to_json(&self) -> Value` (`running`, `RunningOrder`) | The order for the face: its fields, its stories with their items, the statuses and the bodies sent. |
+| `fn media_folder() -> PathBuf` (`transfer`) | The media folder, made when missing. |
+| `fn safe_name(name: &str) -> Option<String>` (`transfer`) | Gives a file name that is safe in the media folder (letters, digits, '.', '-', '_'; no leading '.'), or None. |
+| `fn fully_qualified(identifier: &str) -> Option<(String, String)>` (`transfer`) | Gives (family, machine) of a fully qualified MOS ID, or None when the ID is not one. |
+| `fn media_base() -> String` (`transfer`) | The address the other machines fetch the Tap's files from (WBS_MOS_MEDIA_BASE, else http://&lt;host>.local:&lt;WebSocket port>/mos/media/). |
+| `fn own_paths(file: &str) -> Element` (`transfer`) | The `<objPaths>` of one of the Tap's files. |
+| `fn serve(mut stream: TcpStream, request_path: &str, allowed: bool)` (`transfer`) | Answers a plain HTTP GET of a media file on the WebSocket port (the request line already read). |
+| `fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<u64, String>` (`transfer`) | Copies a file of `<objPath>` into `destination`: http:// only, and only from `sender` (the address of the peer that sent the running order), streamed to the … |
+| `fn follow(items: Vec<Element>, sender: &str)` (`transfer`) | Copies each item of a running order whose object another machine holds (once each). |
+| `const MESSAGE_LIMIT: usize = 8 * 1024 * 1024` (`wire`) | The longest message read, in characters. |
+| `enum Encoding` (`wire`) | A connection's text encoding. |
+| `fn name(self) -> &'static str` (`wire`, `Encoding`) | The name the face shows. |
+| `fn encode(self, text: &str) -> Vec<u8>` (`wire`, `Encoding`) | Gives the bytes of `text` in this encoding. |
+| `fn sniff(bytes: &[u8]) -> Option<Encoding>` (`wire`, `Encoding`) | Guesses the encoding from the first bytes of a connection, or None until there are two. |
+| `struct Decoder` (`wire`) | Splits the bytes of one connection into whole messages. |
+| `fn with_encoding(encoding: Encoding) -> Self` (`wire`, `Decoder`) | A decoder that knows the encoding already (a WebSocket's text frames are UTF-8). |
+| `fn encoding(&self) -> Option<Encoding>` (`wire`, `Decoder`) | The encoding found, once the first bytes came. |
+| `fn push(&mut self, bytes: &[u8]) -> Result<Vec<String>, String>` (`wire`, `Decoder`) | Takes bytes from the socket and gives the messages that are now whole (their text, "&lt;mos" … "&lt;/mos>"). |
+| `const DEPTH_LIMIT: usize = 64` (`xml`) | The deepest nesting read. |
+| `enum Content` (`xml`) | One piece of an element's content. |
+| `struct Element` (`xml`) | An element: its name, its attributes in order, and its content in order. |
+| `fn new(name: &str) -> Self` (`xml`, `Element`) | An element with no attribute and no content. |
+| `fn text_element(name: &str, text: &str) -> Self` (`xml`, `Element`) | An element that holds only `text`. |
+| `fn with(mut self, child: Element) -> Self` (`xml`, `Element`) | Adds a child element and gives self back. |
+| `fn with_text(self, name: &str, text: &str) -> Self` (`xml`, `Element`) | Adds a child that holds only `text`. |
+| `fn with_optional(self, name: &str, text: Option<&str>) -> Self` (`xml`, `Element`) | Adds a child that holds `text`, only when there is some. |
+| `fn with_attribute(mut self, name: &str, value: &str) -> Self` (`xml`, `Element`) | Adds an attribute. |
+| `fn push(&mut self, child: Element)` (`xml`, `Element`) | Adds a child element in place. |
+| `fn elements(&self) -> impl Iterator<Item = &Element>` (`xml`, `Element`) | Gives the child elements, in order. |
+| `fn child(&self, name: &str) -> Option<&Element>` (`xml`, `Element`) | Gives the first child element of this name. |
+| `fn children_named<'element>(&'element self, name: &'element str) -> impl Iterator<Item = &'element Element> + 'element` (`xml`, `Element`) | Gives every child element of this name. |
+| `fn text_of(&self, name: &str) -> String` (`xml`, `Element`) | Gives the text of the first child of this name, trimmed ("" when there is none). |
+| `fn optional_text(&self, name: &str) -> Option<String>` (`xml`, `Element`) | Gives the text of the first child of this name, trimmed, or None when that child is missing or empty. |
+| `fn text(&self) -> String` (`xml`, `Element`) | Gives all the text inside this element (its own and its descendants'), trimmed. |
+| `fn attribute(&self, name: &str) -> Option<&str>` (`xml`, `Element`) | Gives an attribute's value. |
+| `fn set_text(&mut self, name: &str, text: &str)` (`xml`, `Element`) | Replaces the text of the first child of this name, or adds that child. |
+| `fn take_children(&mut self, name: &str) -> Vec<Element>` (`xml`, `Element`) | Takes out every child element of this name and gives them. |
+| `fn to_xml(&self) -> String` (`xml`, `Element`) | Writes the element as XML text. |
+| `fn to_pretty_xml(&self) -> String` (`xml`, `Element`) | Writes the element with line breaks and tabs between elements (the specification invites them, for reading). |
+| `fn to_json(&self) -> Value` (`xml`, `Element`) | Gives the element as JSON (JavaScript Object Notation) for the face: an element with only text is its text; else an object of its children (a name seen twice … |
+| `fn escape(text: &str, attribute: bool) -> String` (`xml`) | Escapes text for XML: & &lt; > always, and the quote in an attribute. |
+| `fn parse(text: &str) -> Result<Element, String>` (`xml`) | Reads the root element of an XML document. |
+| `fn unescape(raw: &str) -> String` (`xml`) | Replaces the named entities and character references. |
+| `fn listen_port(port: Port) -> u16` | The number of each TCP port the Tap listens on. |
+| `fn websocket_port() -> u16` | The port of the MOS 4.0 WebSocket. |
+| `enum Role` | What a peer is to the Tap. |
+| `fn name(self) -> &'static str` (`Role`) | – |
+| `struct Peer` | One machine the Tap talks MOS with. |
+| `fn port_number(&self, port: Port) -> u16` (`Peer`) | The port number of a MOS port on this peer. |
+| `fn envelope(&self, settings: &Settings) -> (String, String)` (`Peer`) | The envelope's IDs for a message to this peer: (mosID, ncsID). |
+| `struct Settings` | The settings. |
+| `fn save(&self)` (`State`) | Writes mos.json. |
+| `fn message_id(&mut self) -> i64` (`State`) | Gives the next message ID (1 … 2 147 483 647, then 1 again). |
+| `fn count(&mut self, what: &'static str)` (`State`) | Counts one of something (in, out, bad, nack …). |
+| `fn peer(&self, name: &str) -> Option<&Peer>` (`State`) | The peer of this name. |
+| `fn peer_by_id(&self, role: Role, identifier: &str) -> Option<&Peer>` (`State`) | The peer that has this MOS ID or NCS ID in this role. |
+| `fn started(&self) -> f64` (`State`) | The seconds since the Tap started MOS. |
+| `fn timeline(query: &str) -> Value` | GET /api/mos/timeline?since=ms: the marks after `since` (Tap clock, milliseconds), and the Tap's clock now. |
+| `fn start()` | Starts the listeners and the senders of the saved peers. |
+| `fn devices() -> Vec<wbs_plugin::Device>` | The devices for GET /api/plugins: the MOS device side and the NCS side. |
+| `fn status(query: &str) -> Value` | GET /api/mos |
+| `fn monitor(query: &str) -> Value` | GET /api/mos/monitor?since=n |
+| `fn post_monitor(request: &Map<String, Value>) -> Result<Value, String>` | POST /api/mos/monitor |
+| `fn post(request: &Map<String, Value>) -> Result<Value, String>` | POST /api/mos |
+
+</details>
+
+### Face
+
+| Export | File | What it is |
+|---|---|---|
+| `class MosView` | [web/index.ts](web/index.ts) | The MOS LINK, RUNNING ORDERS, OBJECTS and MONITOR modules. |
+
+`data-*` handles (the code looks for them): `data-mos`, `data-mos-control`, `data-mos-controls`, `data-mos-copies`, `data-mos-counts`, `data-mos-device-orders`, `data-mos-drop`, `data-mos-drop-object`, `data-mos-item`, `data-mos-log`, `data-mos-ncs`, `data-mos-order`, `data-mos-order-head`, `data-mos-order-said`, `data-mos-own-objects`, `data-mos-own-orders`, `data-mos-peers`, `data-mos-pick`, `data-mos-row`, `data-mos-story`, `data-mos-strip`, `data-mos-their-objects`, `data-mos-where`, `data-mos-xml`, `data-options`.
+
+`data-*` marks (the face writes them; the XTM's shell or CSS reads them): `data-rack-break`, `data-rack-group`, `data-rack-units`.
+<!-- /made:hooks -->
+
+## Build with it
+
+<!-- made:build -->
+The crate `wbs-mos` is a member of the workspace of the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap), where this repo is `modules/MOS.WBSps.ca`. It builds there, not alone. Another crate of the workspace uses it with:
+
+```toml
+[dependencies]
+wbs-mos = { path = "../../MOS.WBSps.ca/rust" }
+```
+
+Build and test:
+
+```sh
+git clone --recurse-submodules https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap && cd Ward-Beck-Audio-Tap
+cargo test -p wbs-mos
+
+# the face, in the XTM
+git clone --recurse-submodules https://github.com/WardBeckSystems/XTM.WBSps.ca && cd XTM.WBSps.ca
+npm install && npx vite
+```
+<!-- /made:build -->
+
+## Reuse it
+
+<!-- made:reuse -->
+- **As a Tap plugin**: `wbs-mos` plugs into the Audio Tap. Put it in the dependencies of `host/`; the host finds its `plug()`. Leave it out, and the Tap runs without it.
+- **As a face**: the XTM mounts this repo as `MOS.WBSps.ca/`. The face imports the parts that it shares (the module shell, the dot screens) from the `src/` of the XTM, so it runs inside the XTM or a page with that folder. The XTM uses it so (`src/views/discovery-view.ts`):
+
+  ```ts
+  import { MosView } from '../../MOS.WBSps.ca/web';
+  ```
+- **Licence**: Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Keep the notices. Ward-Beck Systems is a trademark; the licence does not cover the name.
+<!-- /made:reuse -->
+
+## Test
+
+<!-- made:test -->
+The tests and the procedure by hand: [TEST.md](TEST.md). From the XTM's folder:
+
+```sh
+node tools/module-test.mjs MOS.WBSps.ca
+```
+<!-- /made:test -->
+
+## MIDI 2.0
+
+The MIDI (Musical Instrument Digital Interface) 2.0 profile is a draft: [midi/README.md](midi/README.md) and
+[midi/profile.json](midi/profile.json). `tools/midi2_profiles.py` writes these files. Do not edit them by hand.
+The profile publishes no parameters. Control MOS with the API above.
+
+## Install and deploy
+
+- **Audio Tap:** this repository is the submodule `modules/MOS.WBSps.ca` of the
+  [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap). The crate is `wbs-mos`. In the Tap's
+  folder, run `git submodule update --init modules/MOS.WBSps.ca`. Then run `cargo build --release`.
+- **Run from source (Linux):** run `bash linux/run.sh` in the Tap's folder.
+- **Install the Tap:** obey the "Quick Start" steps in the Tap's README.
+- **XTM (Ward-Beck XTM console):** this repository is the submodule `MOS.WBSps.ca`. Run `npm run build` in the XTM. The
+  XTM maintainer publishes the site with `./deploy.sh`.
+
+## Files
+
+| File | Job |
+|---|---|
+| `rust/src/lib.rs` | The settings, the state, `mos.json`, `GET` and `POST` of the API |
+| `rust/src/handle.rs` | What each message does, and its answer |
+| `rust/src/link.rs` | The sockets: the listeners, and one sender for each peer and port |
+| `rust/src/message.rs` | The envelope, the message kinds, their ports and the times |
+| `rust/src/running.rs` | A running order and its changes |
+| `rust/src/transfer.rs` | Profile 6: the media folder, the copies and the file server |
+| `rust/src/wire.rs` | The text encodings and the message ends |
+| `rust/src/xml.rs` | The XML (Extensible Markup Language) reader and writer |
+| `rust/src/plugin.rs` | The plugin for the Tap host |
+| `rust/src/tests.rs` | The test of the Tap against itself |
+| `rust/build.rs` | Writes the endpoint catalogue of the plugin |
+| `web/index.ts` | The four modules of the face |
+| `web/mos.css` | The styles of the face |
+| `module.json` | The card of each module |
+| `test/module-test.json` | The checks of `tools/module-test.mjs` |
+
+## Licence
+
+Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
