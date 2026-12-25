@@ -38,6 +38,12 @@ Redirection (profile 6):
   carries that `<objPaths>`.
 - The media files and the WebSocket check the Host and the Origin, as the other module ports of the Tap do.
 
+Objects that MOS devices tell of (kept in memory, until the Tap stops):
+
+- From one device: at most 4096 objects and 16 MiB. From all devices together: at most 16384 objects and 64 MiB.
+- An object that does not fit is refused with a `NACK` (mosAck). A newer copy of a kept object is taken when it fits.
+- To free the room of a device, remove its peer.
+
 The wire:
 
 - MOS 2.8.5 on TCP: lower port 10540, upper 10541, query 10542 (`WBS_MOS_LOWER`, `WBS_MOS_UPPER`, `WBS_MOS_QUERY`). The

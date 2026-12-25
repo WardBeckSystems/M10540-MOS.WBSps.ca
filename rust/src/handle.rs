@@ -636,30 +636,52 @@ fn as_newsroom(peer: &str, message: &Message) -> (Vec<Message>, String) {
         "mosObj" => {
             let object_id = body.text_of("objID");
             let revision = body.text_of("objRev");
-            state()
-                .received_objects
-                .insert((mos, object_id.clone()), body.clone());
+            let kept = state().received_objects.insert(&mos, body);
+            let did = match &kept {
+                Ok(()) => format!("{object_id} {}", body.text_of("status")),
+                Err(why) => format!("refused: {why}"),
+            };
             (
                 vec![answer(
                     message,
-                    object_acknowledge(&object_id, &revision, true, ""),
+                    object_acknowledge(
+                        &object_id,
+                        &revision,
+                        kept.is_ok(),
+                        kept.err().as_deref().unwrap_or(""),
+                    ),
                 )],
-                format!("{object_id} {}", body.text_of("status")),
+                did,
             )
         }
         "mosListAll" => {
             let mut current = state();
             let mut count = 0;
+            let mut refused = 0;
+            let mut why = String::new();
             for object in body.children_named("mosObj") {
-                current
-                    .received_objects
-                    .insert((mos.clone(), object.text_of("objID")), object.clone());
-                count += 1;
+                match current.received_objects.insert(&mos, object) {
+                    Ok(()) => count += 1,
+                    Err(reason) => {
+                        refused += 1;
+                        why = reason;
+                    }
+                }
             }
             drop(current);
+            let (description, did) = if refused == 0 {
+                (String::new(), format!("{count} objects"))
+            } else {
+                let description = format!("{refused} objects not kept: {why}");
+                let did = format!("{count} objects, {description}");
+                (description, did)
+            };
             (
-                vec![answer(message, object_acknowledge("", "", true, ""))],
-                format!("{count} objects"),
+                vec![answer(
+                    message,
+                    object_acknowledge("", "", refused == 0, &description),
+                )],
+                did,
             )
         }
         "mosObjList" => {

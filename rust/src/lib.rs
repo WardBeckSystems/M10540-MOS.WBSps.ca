@@ -21,7 +21,8 @@
 //!
 //! Files: xml.rs (the XML (Extensible Markup Language) reader and writer), wire.rs (the encoding and the message
 //! ends), message.rs (the envelope, the kinds and their ports, the times), running.rs (a running order and its
-//! changes), handle.rs (what each message does and what answers it), link.rs (the sockets: the listeners and one
+//! changes), handle.rs (what each message does and what answers it), received.rs (the objects devices told of, within
+//! limits), link.rs (the sockets: the listeners and one
 //! sender per peer and port), plugin.rs (the Tap host).
 //!
 //! API (Application Programming Interface):
@@ -43,6 +44,7 @@ pub mod handle;
 pub mod link;
 pub mod message;
 mod plugin;
+pub mod received;
 pub mod running;
 pub mod transfer;
 pub mod wire;
@@ -50,6 +52,7 @@ pub mod xml;
 pub use plugin::plug;
 
 use message::{Message, Port};
+use received::ReceivedObjects;
 use running::RunningOrder;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, VecDeque};
@@ -226,7 +229,7 @@ pub(crate) struct State {
     pub newsroom_orders: BTreeMap<String, RunningOrder>,
     pub sent_to: BTreeMap<String, Vec<String>>,
     /// Objects that MOS devices told the Tap of, by (mosID, objID).
-    pub received_objects: BTreeMap<(String, String), Element>,
+    pub received_objects: ReceivedObjects,
     /// The copies of other machines' objects (profile 6), by "mosID/objID".
     pub transfers: BTreeMap<String, Value>,
     /// listMachInfo of each peer, by its ID.
@@ -320,7 +323,7 @@ fn load() -> State {
         objects: elements("objects"),
         newsroom_orders,
         sent_to: serde_json::from_value(saved["sent_to"].clone()).unwrap_or_default(),
-        received_objects: BTreeMap::new(),
+        received_objects: ReceivedObjects::default(),
         transfers: BTreeMap::new(),
         machines: BTreeMap::new(),
         found: None,
@@ -601,7 +604,7 @@ pub fn status(query: &str) -> Value {
         },
         "ncs": {
             "orders": current.newsroom_orders.values().map(|order| { let mut line = order_line(order); line["sent_to"] = json!(current.sent_to.get(&order.id()).cloned().unwrap_or_default()); line }).collect::<Vec<_>>(),
-            "objects": current.received_objects.iter().map(|((mos, _), object)| { let mut value = object.to_json(); value["@mos"] = json!(mos); value }).collect::<Vec<_>>(),
+            "objects": current.received_objects.entries().map(|((mos, _), object)| { let mut value = object.to_json(); value["@mos"] = json!(mos); value }).collect::<Vec<_>>(),
             "found": current.found.as_ref().map(Element::to_json),
             "schemas": current.schemas,
             "transfers": current.transfers.values().collect::<Vec<_>>(),
@@ -686,10 +689,20 @@ pub fn post(request: &Map<String, Value>) -> Result<Value, String> {
     if let Some(name) = request.get("remove_peer").and_then(Value::as_str) {
         {
             let mut current = state();
+            let device_id = current
+                .peer(name)
+                .filter(|peer| peer.role == Role::Mos)
+                .map(|peer| peer.id.clone());
             current
                 .settings
                 .peers
                 .retain(|existing| existing.name != name);
+            // the objects a removed device told of go with it, unless another peer is that device too
+            if let Some(device_id) = device_id {
+                if current.peer_by_id(Role::Mos, &device_id).is_none() {
+                    current.received_objects.remove_device(&device_id);
+                }
+            }
             current.save();
         }
         link::peers_changed();

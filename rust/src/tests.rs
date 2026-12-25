@@ -115,7 +115,8 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
     until("mosObj on the NCS", || {
         state()
             .received_objects
-            .contains_key(&("tap.mos".to_string(), object_id.clone()))
+            .entries()
+            .any(|((mos, identifier), _)| mos == "tap.mos" && identifier == &object_id)
     });
 
     // profile 3: the search, and an object made at the NCS's request
@@ -131,8 +132,8 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
     until("the made object on the NCS", || {
         state()
             .received_objects
-            .values()
-            .any(|object| object.text_of("objSlug") == "Made by request")
+            .entries()
+            .any(|(_, object)| object.text_of("objSlug") == "Made by request")
     });
 
     // profile 0: machine information, both ways
@@ -145,9 +146,9 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
     });
 
     // profile 1: all objects, as one mosListAll
-    state().received_objects.clear();
+    state().received_objects.remove_device("tap.mos");
     post_json(json!({"request": {"peer": "self", "kind": "mosReqAll", "pause": "0"}})).unwrap();
-    until("mosListAll", || state().received_objects.len() == 2);
+    until("mosListAll", || state().received_objects.count() == 2);
 
     // MOS 4.0: the same over the WebSocket
     post_json(json!({"peer": {"name": "ws", "host": "127.0.0.1", "role": "mos", "id": "tap.mos", "websocket": websocket, "heartbeat_seconds": 0}})).unwrap();
@@ -308,7 +309,8 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
     until("FAR1 told to the newsroom", || {
         state()
             .received_objects
-            .contains_key(&("tap.mos".to_string(), "FAR1".to_string()))
+            .entries()
+            .any(|((mos, identifier), _)| mos == "tap.mos" && identifier == "FAR1")
     });
 
     // the state outlives a restart
@@ -317,5 +319,34 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
     assert_eq!(saved["mos_id"], "tap.mos");
     assert!(saved["next_message_id"].as_i64().unwrap() > 1);
     assert_eq!(saved["peers"].as_array().unwrap().len(), 3);
+
+    // a device whose objects do not fit is answered NACK, and removing its peer frees what it had
+    let origin = handle::Origin {
+        port: Port::Lower,
+        address: "127.0.0.1".into(),
+    };
+    let told = |message_id: i64, object: Element| {
+        let message = Message::new("far.mos", "tap.ncs", Some(message_id), object);
+        handle::receive(&origin, &message)[0].body.clone()
+    };
+    let small = Element::new("mosObj").with_text("objID", "SMALL");
+    assert_eq!(told(1, small).text_of("status"), "ACK");
+    let mut huge = Element::new("mosObj").with_text("objID", "HUGE");
+    for _ in 0..received::MOST_BYTES_OF_A_DEVICE / 64 {
+        huge.push(Element::new("a"));
+    }
+    assert_eq!(told(2, huge.clone()).text_of("status"), "NACK");
+    let list = Element::new("mosListAll").with(huge);
+    assert_eq!(told(3, list).text_of("status"), "NACK");
+    let kept = || {
+        state()
+            .received_objects
+            .entries()
+            .filter(|((mos, _), _)| mos == "far.mos")
+            .count()
+    };
+    assert_eq!(kept(), 1);
+    post_json(json!({"remove_peer": "far.mos"})).unwrap();
+    assert_eq!(kept(), 0);
     let _ = std::fs::remove_dir_all(&folder);
 }
