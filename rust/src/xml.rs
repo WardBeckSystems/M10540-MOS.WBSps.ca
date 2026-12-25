@@ -497,7 +497,8 @@ pub fn unescape(raw: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let Some(end) = rest.find(';').filter(|end| *end <= 12) else {
+        // only as far as the longest reference: a search to the end of the text for each "&" is quadratic
+        let Some(end) = rest.bytes().take(13).position(|byte| byte == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -565,6 +566,12 @@ mod tests {
             "</a>".repeat(DEPTH_LIMIT + 2)
         );
         assert!(parse(&deep).is_err());
+    }
+
+    #[test]
+    fn keeps_many_ampersands_that_name_nothing() {
+        let ampersands = "&".repeat(4_000_000);
+        assert_eq!(unescape(&ampersands), ampersands);
     }
 
     #[test]

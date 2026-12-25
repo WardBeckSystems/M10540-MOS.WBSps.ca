@@ -11,6 +11,8 @@
 //! - The start of a connection: the first character that is not the byte order mark or white space must be "<".
 //!   Anything else closes the connection. Why: a web page can send an HTTP (Hypertext Transfer Protocol) request to
 //!   these ports, and "text between messages is dropped" would drop its head and take the MOS message in its body.
+//! - The cost: each character is read once, however the sender cuts the bytes. Why: a search that starts again at
+//!   the head of the message on every read lets a sender of small pieces take a whole processor core.
 
 /// The longest message read, in characters. Why: a sender that never closes </mos> must not take the memory.
 pub const MESSAGE_LIMIT: usize = 8 * 1024 * 1024;
@@ -67,6 +69,35 @@ pub struct Decoder {
     text: String,
     /// The first character came and was "<".
     started: bool,
+    /// How far the message that is not yet whole has been read.
+    scan: Scan,
+}
+
+/// Where the reading of one message stands. It goes on from here when more text comes.
+#[derive(Default)]
+struct Scan {
+    /// The "<mos" that opens the message came: the message starts the text that is left.
+    inside: bool,
+    /// The bytes of the message already read.
+    position: usize,
+    /// The elements open at that place.
+    depth: usize,
+    part: Part,
+}
+
+/// The piece of XML (Extensible Markup Language) that the reading is in.
+#[derive(Clone, Copy, Default)]
+enum Part {
+    /// Between two pieces of markup.
+    #[default]
+    Content,
+    /// CDATA (Character Data).
+    CharacterData,
+    Comment,
+    Instruction,
+    ClosingTag,
+    /// An opening tag, with the mark that opened the quoted attribute value the reading is in.
+    Tag(Option<char>),
 }
 
 impl Decoder {
@@ -101,7 +132,9 @@ impl Decoder {
                     Err(_) => self.bytes.len(),
                 };
                 let rest = self.bytes.split_off(valid);
-                self.text.push_str(&String::from_utf8_lossy(&self.bytes));
+                // byte order marks are left out
+                self.text
+                    .extend(String::from_utf8_lossy(&self.bytes).split('\u{feff}'));
                 self.bytes = rest;
             }
             Encoding::BigEndian | Encoding::LittleEndian => {
@@ -118,11 +151,11 @@ impl Decoder {
                         }
                     })
                     .collect();
-                self.text.push_str(&String::from_utf16_lossy(&units));
+                self.text
+                    .extend(String::from_utf16_lossy(&units).split('\u{feff}'));
                 self.bytes = rest;
             }
         }
-        self.text = self.text.replace('\u{feff}', "");
         if !self.started {
             match self.text.trim_start().chars().next() {
                 Some('<') => self.started = true,
@@ -134,86 +167,151 @@ impl Decoder {
             }
         }
         let mut messages = Vec::new();
-        while let Some(message) = self.next_message() {
+        let mut consumed = 0;
+        while let Some(message) = self.next_message(&mut consumed) {
             messages.push(message);
         }
+        // once for each read: taking each short message off the front by itself would move the rest every time
+        self.text.drain(..consumed);
         if self.text.len() > MESSAGE_LIMIT {
             return Err(format!("a message longer than {MESSAGE_LIMIT} characters"));
         }
         Ok(messages)
     }
 
-    /// Takes the first whole message out of the text, dropping what comes before its "<mos".
-    fn next_message(&mut self) -> Option<String> {
-        let start = find_root_start(&self.text)?;
-        if start > 0 {
-            self.text.drain(..start);
+    /// Gives the next whole message after `consumed` bytes of the text, and counts in `consumed` what it used:
+    /// the message and what was dropped before its "<mos".
+    fn next_message(&mut self, consumed: &mut usize) -> Option<String> {
+        if !self.scan.inside {
+            match find_root_start(&self.text[*consumed..]) {
+                Ok(start) => {
+                    *consumed += start;
+                    self.scan.inside = true;
+                }
+                Err(dropped) => {
+                    *consumed += dropped;
+                    return None;
+                }
+            }
         }
-        let end = find_root_end(&self.text)?;
-        let message: String = self.text.drain(..end).collect();
+        let end = self.scan.find_root_end(&self.text[*consumed..])?;
+        let message = self.text[*consumed..*consumed + end].to_string();
+        *consumed += end;
+        self.scan = Scan::default();
         Some(message)
     }
 }
 
-/// Gives where the first "<mos" that opens the root element starts ("<mos>" or "<mos " …, not "<mosID>").
-fn find_root_start(text: &str) -> Option<usize> {
+/// Gives where the first "<mos" that opens the root element starts ("<mos>" or "<mos " …, not "<mosID>"). When
+/// there is none yet, the error is how much of the text can be dropped: all but an end that may still become one.
+fn find_root_start(text: &str) -> Result<usize, usize> {
+    const ROOT: &str = "<mos";
     let mut from = 0;
-    while let Some(found) = text[from..].find("<mos") {
+    while let Some(found) = text[from..].find(ROOT) {
         let at = from + found;
-        match text[at + 4..].chars().next() {
-            Some('>') | Some('/') => return Some(at),
-            Some(character) if character.is_whitespace() => return Some(at),
-            Some(_) => from = at + 4,
-            None => return None,
+        match text[at + ROOT.len()..].chars().next() {
+            Some('>') | Some('/') => return Ok(at),
+            Some(character) if character.is_whitespace() => return Ok(at),
+            Some(_) => from = at + ROOT.len(),
+            None => return Err(at),
         }
     }
-    None
+    let partial = (1..ROOT.len())
+        .rev()
+        .find(|length| text.ends_with(&ROOT[..*length]))
+        .unwrap_or(0);
+    Err(text.len() - partial)
 }
 
-/// Gives the end (just past "</mos>") of the message that starts the text, skipping CDATA (Character Data) and
-/// comments, or None while it is not all here.
-fn find_root_end(text: &str) -> Option<usize> {
-    let mut position = 0;
-    let mut depth = 0usize;
-    while position < text.len() {
-        let rest = &text[position..];
-        let found = rest.find('<')?;
-        position += found;
-        let rest = &text[position..];
-        if rest.starts_with("<![CDATA[") {
-            position += rest.find("]]>")? + 3;
-        } else if rest.starts_with("<!--") {
-            position += rest.find("-->")? + 3;
-        } else if rest.starts_with("<?") {
-            position += rest.find("?>")? + 2;
-        } else if rest.starts_with("</") {
-            let close = rest.find('>')?;
-            depth = depth.saturating_sub(1);
-            position += close + 1;
-            if depth == 0 {
-                return Some(position);
-            }
-        } else {
-            let close = tag_end(rest)?;
-            let self_closing = rest[..close].ends_with('/');
-            position += close + 1;
-            if !self_closing {
-                depth += 1;
-            } else if depth == 0 {
-                return Some(position);
+impl Scan {
+    /// Gives the end (just past "</mos>") of the message that starts the text, skipping CDATA (Character Data) and
+    /// comments, or None while it is not all here. The next call goes on where this one stopped, so the text must
+    /// be the same message with more at its end.
+    fn find_root_end(&mut self, text: &str) -> Option<usize> {
+        loop {
+            match self.part {
+                Part::Content => {
+                    let Some(found) = text[self.position..].find('<') else {
+                        self.position = text.len();
+                        return None;
+                    };
+                    self.position += found;
+                    let rest = &text[self.position..];
+                    self.part = if rest.starts_with("<![CDATA[") {
+                        Part::CharacterData
+                    } else if rest.starts_with("<!--") {
+                        Part::Comment
+                    } else if rest.starts_with("<?") {
+                        Part::Instruction
+                    } else if rest.starts_with("</") {
+                        Part::ClosingTag
+                    } else if "<![CDATA[".starts_with(rest) || "<!--".starts_with(rest) {
+                        // too little of it is here to say what it is
+                        return None;
+                    } else {
+                        Part::Tag(None)
+                    };
+                }
+                Part::CharacterData => {
+                    self.skip_past(text, "]]>")?;
+                }
+                Part::Comment => {
+                    self.skip_past(text, "-->")?;
+                }
+                Part::Instruction => {
+                    self.skip_past(text, "?>")?;
+                }
+                Part::ClosingTag => {
+                    self.skip_past(text, ">")?;
+                    self.depth = self.depth.saturating_sub(1);
+                    if self.depth == 0 {
+                        return Some(self.position);
+                    }
+                }
+                Part::Tag(mut quote) => {
+                    let Some(close) = tag_end(&text[self.position..], &mut quote) else {
+                        self.position = text.len();
+                        self.part = Part::Tag(quote);
+                        return None;
+                    };
+                    let close = self.position + close;
+                    let self_closing = text[..close].ends_with('/');
+                    self.position = close + 1;
+                    self.part = Part::Content;
+                    if !self_closing {
+                        self.depth += 1;
+                    } else if self.depth == 0 {
+                        return Some(self.position);
+                    }
+                }
             }
         }
     }
-    None
+
+    /// Moves past `end` and back to the content, or gives None while `end` is not all here.
+    fn skip_past(&mut self, text: &str, end: &str) -> Option<()> {
+        let Some(found) = text[self.position..].find(end) else {
+            // the last bytes may be the head of `end`: they are searched again
+            let mut again = text.len().saturating_sub(end.len() - 1);
+            while !text.is_char_boundary(again) {
+                again -= 1;
+            }
+            self.position = self.position.max(again);
+            return None;
+        };
+        self.position += found + end.len();
+        self.part = Part::Content;
+        Some(())
+    }
 }
 
-/// Gives the place of the ">" that ends the tag at the start of `rest`, past any ">" inside quoted attributes.
-fn tag_end(rest: &str) -> Option<usize> {
-    let mut quote: Option<char> = None;
+/// Gives the place of the ">" that ends a tag, past any ">" inside quoted attributes. `quote` carries the open
+/// quotation mark from one piece of the tag to the next.
+fn tag_end(rest: &str, quote: &mut Option<char>) -> Option<usize> {
     for (offset, character) in rest.char_indices() {
-        match (quote, character) {
-            (None, '"') | (None, '\'') => quote = Some(character),
-            (Some(open), _) if character == open => quote = None,
+        match (*quote, character) {
+            (None, '"') | (None, '\'') => *quote = Some(character),
+            (Some(open), _) if character == open => *quote = None,
             (None, '>') => return Some(offset),
             _ => {}
         }
@@ -282,6 +380,54 @@ mod tests {
                 messages.extend(decoder.push(std::slice::from_ref(byte)).unwrap());
             }
             assert_eq!(messages, vec!["<mos/>".to_string(); 2], "{encoding:?}");
+        }
+    }
+
+    #[test]
+    fn gives_the_same_messages_however_the_bytes_are_cut() {
+        let messages = [
+            "<mos><a x='>' y=\"'/>\"><!-- </mos> --><? </mos> ?><![CDATA[é]]</mos>é]]></a ></mos>",
+            "<mos a=\"</mos>\"><!-- é -- </mos> é--><!d></d></mos>",
+            "<mos\t/>",
+        ];
+        let stream = format!("<x/><mo <mosID> {}", messages.join(" junk <mo "));
+        for size in 1..=stream.len() {
+            let mut decoder = Decoder::with_encoding(Encoding::Utf8);
+            let mut found = Vec::new();
+            for piece in stream.as_bytes().chunks(size) {
+                found.extend(decoder.push(piece).unwrap());
+            }
+            assert_eq!(found, messages, "pieces of {size} bytes");
+        }
+    }
+
+    #[test]
+    fn drops_junk_between_messages_and_keeps_none_of_it() {
+        let mut decoder = Decoder::with_encoding(Encoding::Utf8);
+        let junk = format!("<other/>{}", "junk <other/> ".repeat(1000));
+        assert!(decoder.push(junk.as_bytes()).unwrap().is_empty());
+        assert!(decoder.text.is_empty());
+        assert!(decoder.push(b"junk <mo").unwrap().is_empty());
+        assert_eq!(decoder.text, "<mo");
+        assert_eq!(decoder.push(b"s/>").unwrap(), vec!["<mos/>".to_string()]);
+    }
+
+    #[test]
+    fn reads_a_dripped_unterminated_message_once() {
+        // a search that started again at the head on every piece would need minutes for each of these
+        for opening in [
+            "<mos>",
+            "<mos><![CDATA[",
+            "<mos><!--",
+            "<mos><?",
+            "<mos a=\"",
+        ] {
+            let mut decoder = Decoder::with_encoding(Encoding::Utf8);
+            assert!(decoder.push(opening.as_bytes()).unwrap().is_empty());
+            for _ in 0..1_000_000 {
+                assert!(decoder.push(b"x").unwrap().is_empty());
+            }
+            assert!(decoder.scan.position + 3 > decoder.text.len(), "{opening}");
         }
     }
 
