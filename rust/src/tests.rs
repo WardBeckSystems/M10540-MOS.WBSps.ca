@@ -348,5 +348,33 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
     assert_eq!(kept(), 1);
     post_json(json!({"remove_peer": "far.mos"})).unwrap();
     assert_eq!(kept(), 0);
+
+    // a web page's HTTP (Hypertext Transfer Protocol) request with a MOS message in its body is closed, not done
+    let posted = Message::new(
+        "tap.mos",
+        "tap.ncs",
+        Some(9),
+        xml::parse("<roCreate><roID>FROM-A-PAGE</roID><roSlug>PAGE</roSlug></roCreate>").unwrap(),
+    )
+    .to_xml();
+    let mut socket = std::net::TcpStream::connect(("127.0.0.1", upper)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let request = format!(
+        "POST / HTTP/1.1\r\nHost: 127.0.0.1:{upper}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{posted}",
+        posted.len()
+    );
+    std::io::Write::write_all(&mut socket, request.as_bytes()).unwrap();
+    // closed with nothing answered: the end of the stream, or a reset when bytes were left unread
+    let mut answer = Vec::new();
+    if let Err(read_error) = std::io::Read::read_to_end(&mut socket, &mut answer) {
+        assert_eq!(read_error.kind(), std::io::ErrorKind::ConnectionReset);
+    }
+    assert!(answer.is_empty());
+    assert!(!state()
+        .device_orders
+        .keys()
+        .any(|(_, order)| order == "FROM-A-PAGE"));
     let _ = std::fs::remove_dir_all(&folder);
 }

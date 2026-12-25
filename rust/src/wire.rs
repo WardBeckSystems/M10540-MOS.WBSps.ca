@@ -8,9 +8,15 @@
 //! - The end of a message: a socket carries one message after another with nothing between them. A message is
 //!   the text from "<mos" to its matching "</mos>"; text between messages (white space, an XML (Extensible Markup
 //!   Language) declaration) is dropped. A message longer than MESSAGE_LIMIT closes the connection.
+//! - The start of a connection: the first character that is not the byte order mark or white space must be "<".
+//!   Anything else closes the connection. Why: a web page can send an HTTP (Hypertext Transfer Protocol) request to
+//!   these ports, and "text between messages is dropped" would drop its head and take the MOS message in its body.
 
 /// The longest message read, in characters. Why: a sender that never closes </mos> must not take the memory.
 pub const MESSAGE_LIMIT: usize = 8 * 1024 * 1024;
+
+/// Why a connection that does not start with "<" is closed.
+pub const NOT_MOS: &str = "the connection does not start with \"<\"";
 
 /// A connection's text encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +65,8 @@ pub struct Decoder {
     encoding: Option<Encoding>,
     bytes: Vec<u8>,
     text: String,
+    /// The first character came and was "<".
+    started: bool,
 }
 
 impl Decoder {
@@ -115,6 +123,16 @@ impl Decoder {
             }
         }
         self.text = self.text.replace('\u{feff}', "");
+        if !self.started {
+            match self.text.trim_start().chars().next() {
+                Some('<') => self.started = true,
+                Some(_) => return Err(NOT_MOS.to_string()),
+                None => {
+                    self.text.clear();
+                    return Ok(Vec::new());
+                }
+            }
+        }
         let mut messages = Vec::new();
         while let Some(message) = self.next_message() {
             messages.push(message);
@@ -236,6 +254,35 @@ mod tests {
             Decoder::default().push(&with_mark).unwrap(),
             vec!["<mos/>".to_string()]
         );
+    }
+
+    #[test]
+    fn refuses_a_connection_that_does_not_start_with_a_tag() {
+        // what a web page can send: an HTTP request with the message in its body
+        let request =
+            "POST / HTTP/1.1\r\nHost: 127.0.0.1:10541\r\nContent-Type: text/plain\r\n\r\n<mos/>";
+        assert_eq!(
+            Decoder::default().push(request.as_bytes()),
+            Err(NOT_MOS.to_string())
+        );
+        // the same cut anywhere: refused at the first character, before the message comes
+        let mut decoder = Decoder::default();
+        assert!(decoder.push(b"P").unwrap().is_empty());
+        assert!(decoder.push(b"O").is_err());
+    }
+
+    #[test]
+    fn takes_a_byte_order_mark_and_white_space_before_the_first_tag() {
+        for encoding in [Encoding::Utf8, Encoding::BigEndian, Encoding::LittleEndian] {
+            let bytes =
+                encoding.encode("\u{feff} \r\n\t<?xml version=\"1.0\"?>\r\n<mos/>\r\n<mos/>");
+            let mut decoder = Decoder::default();
+            let mut messages = Vec::new();
+            for byte in &bytes {
+                messages.extend(decoder.push(std::slice::from_ref(byte)).unwrap());
+            }
+            assert_eq!(messages, vec!["<mos/>".to_string(); 2], "{encoding:?}");
+        }
     }
 
     #[test]

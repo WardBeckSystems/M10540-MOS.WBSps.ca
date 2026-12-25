@@ -49,6 +49,9 @@ The wire:
 - MOS 2.8.5 on TCP: lower port 10540, upper 10541, query 10542 (`WBS_MOS_LOWER`, `WBS_MOS_UPPER`, `WBS_MOS_QUERY`). The
   text is UCS-2 high byte first, as the spec says; a connection that speaks UTF-8 or the low byte first is answered in
   its own encoding.
+- A TCP (Transmission Control Protocol) connection starts with `<`. A byte order mark and white space can come before
+  it. The Tap closes a connection that starts with other text, for example an HTTP (Hypertext Transfer Protocol) request
+  that a web page sends to these ports.
 - MOS 4.0 on a WebSocket: `ws://<host>:10543/mos/Communication?mosID=…&ncsID=…&channel=mom|ro|aux` (`WBS_MOS_WEBSOCKET`),
   passive mode (`passive=true`) both ways, and keepAlive on a quiet link.
 - One message at a time on each port of each peer: the next goes when the last is answered. No answer in 10 s: the

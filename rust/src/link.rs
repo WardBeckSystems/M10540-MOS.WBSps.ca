@@ -15,7 +15,7 @@
 
 use crate::handle::{self, Origin};
 use crate::message::{is_answer, Message, Port};
-use crate::wire::{Decoder, Encoding};
+use crate::wire::{Decoder, Encoding, NOT_MOS};
 use crate::{event, listen_port, lock, state, websocket_port, Role};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
@@ -374,7 +374,13 @@ fn run(
         }
         let texts = match transport.read() {
             Ok(texts) => texts,
-            Err(why) => return close(&queue, &why, pending),
+            Err(why) => {
+                if why == NOT_MOS {
+                    state().count("bad");
+                    event(format!("{peer_name} {}: {why}", origin.port.name()));
+                }
+                return close(&queue, &why, pending);
+            }
         };
         for text in texts {
             quiet_since = Instant::now();
