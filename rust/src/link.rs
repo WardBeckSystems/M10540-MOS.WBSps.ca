@@ -20,7 +20,7 @@ use crate::{event, listen_port, lock, state, websocket_port, Role};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -611,8 +611,29 @@ pub fn start() {
     peers_changed();
 }
 
+/// The address of the caller's socket. Why: `WBS_CONTROL_PEERS` decides by it; the tests give another.
+fn caller_of(stream: &TcpStream) -> Option<IpAddr> {
+    stream.peer_addr().ok().map(|address| address.ip())
+}
+
 fn accept_tcp(listener: TcpListener, port: Port) {
+    accept_tcp_callers(listener, port, caller_of);
+}
+
+/// `accept_tcp`, with the address of each caller from `address_of`.
+fn accept_tcp_callers(listener: TcpListener, port: Port, address_of: fn(&TcpStream) -> Option<IpAddr>) {
     for stream in listener.incoming().flatten() {
+        // Each MOS message can change a running order or an object, so a caller that may not write gets no connection.
+        let caller = address_of(&stream);
+        if !wbs_common::guard::control_write_allowed(caller, None) {
+            event(format!(
+                "{} {}: closed: {}",
+                caller.map(|address| address.to_string()).unwrap_or_default(),
+                port.name(),
+                wbs_common::guard::CONTROL_PEER_REFUSAL
+            ));
+            continue;
+        }
         let address = stream
             .peer_addr()
             .map(|address| address.ip().to_string())
@@ -666,7 +687,14 @@ fn allowed_at(method: &str, origin: Option<&str>, host: Option<&str>, local: &st
 }
 
 fn accept_websocket(listener: TcpListener) {
+    accept_websocket_callers(listener, caller_of);
+}
+
+/// `accept_websocket`, with the address of each caller from `address_of`. The GET of a media file is a read: it stays
+/// open to every caller.
+fn accept_websocket_callers(listener: TcpListener, address_of: fn(&TcpStream) -> Option<IpAddr>) {
     for stream in listener.incoming().flatten() {
+        let caller = address_of(&stream);
         wbs_common::spawn_named("mos-in-ws", move || {
             let address = stream
                 .peer_addr()
@@ -740,6 +768,14 @@ fn accept_websocket(listener: TcpListener) {
                     ) {
                         let mut refusal = tungstenite::handshake::server::ErrorResponse::new(Some(
                             "refused".into(),
+                        ));
+                        *refusal.status_mut() = tungstenite::http::StatusCode::FORBIDDEN;
+                        return Err(refusal);
+                    }
+                    // A channel writes: its caller must be allowed by `WBS_CONTROL_PEERS`, or give `WBS_API_TOKEN`.
+                    if !wbs_common::guard::control_write_allowed(caller, header("Authorization").as_deref()) {
+                        let mut refusal = tungstenite::handshake::server::ErrorResponse::new(Some(
+                            wbs_common::guard::CONTROL_PEER_REFUSAL.into(),
                         ));
                         *refusal.status_mut() = tungstenite::http::StatusCode::FORBIDDEN;
                         return Err(refusal);
@@ -840,6 +876,34 @@ mod tests {
                 && !waits(&message("roAck", Some(1)))
                 && waits(&message("heartbeat", Some(1)))
         );
+    }
+
+    /// With WBS_CONTROL_PEERS set, a MOS connection (TCP, Transmission Control Protocol, or the 4.0 WebSocket) from an
+    /// address that is not listed is closed before a message is read; a listed address is served.
+    #[test]
+    fn an_unlisted_address_gets_no_connection() {
+        wbs_common::guard::set_control_peers(Some("192.0.2.10"));
+        let unlisted: fn(&TcpStream) -> Option<IpAddr> = |_| Some("192.0.2.99".parse().unwrap());
+        let listed: fn(&TcpStream) -> Option<IpAddr> = |_| Some("192.0.2.10".parse().unwrap());
+        for (address_of, served) in [(unlisted, false), (listed, true)] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            std::thread::spawn(move || accept_tcp_callers(listener, Port::Upper, address_of));
+            let mut stream = TcpStream::connect(address).unwrap();
+            stream.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+            let outcome = stream.read(&mut [0u8; 16]);
+            let open = matches!(&outcome, Err(read_error) if matches!(read_error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut));
+            assert_eq!(open, served, "TCP: {outcome:?}");
+
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            std::thread::spawn(move || accept_websocket_callers(listener, address_of));
+            let stream = TcpStream::connect(address).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let opened = tungstenite::client(format!("ws://{address}/mos/Communication?channel=ro").as_str(), stream);
+            assert_eq!(opened.is_ok(), served, "WebSocket");
+        }
+        wbs_common::guard::set_control_peers(None);
     }
 
     #[test]
