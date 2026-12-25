@@ -11,17 +11,25 @@
 //! - An item that comes in a running order with another machine's mosID and an http:// `<objPath>` on the machine
 //!   that sent the order is fetched into the media folder, once, and kept as one of the Tap's objects (same objID, its objPaths now
 //!   the Tap's own copy); each newsroom system is told (mosObj). Its state shows in GET /api/mos (`transfers`).
+//! - A file is never held whole in memory: it is streamed to the disk and from the disk. The media folder has a quota
+//!   (WBS_MOS_MEDIA_QUOTA, bytes; else 16 GiB); a copy that would pass it is refused and its partial file removed.
 
 use crate::xml::Element;
 use crate::{event, state};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// The largest file copied (bytes). Why: a wrong path must not fill the disk.
 const LARGEST_FILE: u64 = 4 * 1024 * 1024 * 1024;
+/// The most the media folder holds (bytes) when WBS_MOS_MEDIA_QUOTA is not set. Why: many files of an allowed size
+/// must not fill the disk either (security audit 2026-12-24, M7).
+const MEDIA_QUOTA: u64 = 16 * 1024 * 1024 * 1024;
+/// The bytes of a copy taken from the network between two looks at the quota.
+const COPY_CHUNK: u64 = 1024 * 1024;
 /// How long a fetch waits for the other machine.
 const FETCH_SECONDS: u64 = 20;
 /// The most copies kept in the list, and the most fetched at one time. Why: a peer must not start copies without
@@ -36,6 +44,62 @@ pub fn media_folder() -> PathBuf {
         .unwrap_or_else(|_| wbs_log::log_path().with_file_name("mos-media"));
     let _ = std::fs::create_dir_all(&folder);
     folder
+}
+
+/// The most the media folder holds (bytes): WBS_MOS_MEDIA_QUOTA, else MEDIA_QUOTA.
+fn media_quota() -> u64 {
+    std::env::var("WBS_MOS_MEDIA_QUOTA")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(MEDIA_QUOTA)
+}
+
+/// The bytes the files of a folder hold (partial copies too).
+fn folder_bytes(folder: &Path) -> std::io::Result<u64> {
+    let mut total = 0u64;
+    for entry in std::fs::read_dir(folder)? {
+        // a file that went away between the listing and this look (a copy just renamed) holds nothing under this name
+        if let Ok(information) = entry?.metadata() {
+            if information.is_file() {
+                total = total.saturating_add(information.len());
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// Streams `source` into the file `partial` a chunk at a time, refused past `largest` bytes for this file or when
+/// the files of its folder would hold more than `quota` bytes. Gives the byte count.
+fn store(source: &mut impl Read, partial: &Path, largest: u64, quota: u64) -> Result<u64, String> {
+    // one look and write at a time, so copies that run together cannot each take the same free space
+    static WRITING: Mutex<()> = Mutex::new(());
+    let folder = partial.parent().ok_or("no media folder")?;
+    let mut file = std::fs::File::create(partial)
+        .map_err(|create_error| format!("{}: {create_error}", partial.display()))?;
+    let mut chunk = Vec::new();
+    let mut total = 0u64;
+    loop {
+        chunk.clear();
+        let count = source
+            .by_ref()
+            .take(COPY_CHUNK)
+            .read_to_end(&mut chunk)
+            .map_err(|read_error| read_error.to_string())? as u64;
+        if count == 0 {
+            return Ok(total);
+        }
+        total += count;
+        if total > largest {
+            return Err(format!("larger than {largest} bytes"));
+        }
+        let _writing = crate::lock(&WRITING);
+        let used = folder_bytes(folder).map_err(|folder_error| folder_error.to_string())?;
+        if used.saturating_add(count) > quota {
+            return Err(format!("the media folder is full (quota {quota} bytes)"));
+        }
+        file.write_all(&chunk)
+            .map_err(|write_error| write_error.to_string())?;
+    }
 }
 
 /// Gives a file name that is safe in the media folder (letters, digits, '.', '-', '_'; no leading '.'), or None.
@@ -104,8 +168,21 @@ pub fn serve(mut stream: TcpStream, request_path: &str, allowed: bool) {
     let file = safe_name(&wbs_common::pct_decode(name))
         .filter(|safe| safe == name && !safe.ends_with(".partial"))
         .map(|safe| media_folder().join(safe));
-    match file.and_then(|path| std::fs::read(path).ok()) {
-        Some(bytes) => answer(&mut stream, "200 OK", &bytes, "application/octet-stream"),
+    let opened = file.and_then(|path| {
+        let file = std::fs::File::open(path).ok()?;
+        let information = file.metadata().ok().filter(std::fs::Metadata::is_file)?;
+        Some((file, information.len()))
+    });
+    match opened {
+        // streamed from the disk: a large file is never held in memory
+        Some((file, length)) => {
+            // a caller that stops reading must not hold the thread and the file for ever
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(FETCH_SECONDS)));
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
+            let _ = stream
+                .write_all(head.as_bytes())
+                .and_then(|_| std::io::copy(&mut file.take(length), &mut stream));
+        }
         None => answer(
             &mut stream,
             "404 Not Found",
@@ -116,7 +193,8 @@ pub fn serve(mut stream: TcpStream, request_path: &str, allowed: bool) {
 }
 
 /// Copies a file of `<objPath>` into `destination`: http:// only, and only from `sender` (the address of the peer that
-/// sent the running order), streamed to the disk and refused past LARGEST_FILE. Gives the byte count.
+/// sent the running order), streamed to the disk and refused past LARGEST_FILE or the media folder's quota. Gives the
+/// byte count.
 ///
 /// Why (business case audit 2026-12-20, security F1 and F3): a local path or file:// let any peer copy any file the
 /// user can read and then download it from the media folder, and any http:// address let a peer make the Tap fetch
@@ -192,16 +270,8 @@ pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Re
         return Err(format!("{path}: HTTP {status}"));
     }
     let partial = destination.with_extension("partial");
-    let mut file = std::fs::File::create(&partial)
-        .map_err(|create_error| format!("{}: {create_error}", partial.display()))?;
-    let copied = std::io::copy(&mut (&mut stream).take(LARGEST_FILE + 1), &mut file)
-        .map_err(|copy_error| format!("{path}: {copy_error}"));
-    let copied = match copied {
-        Ok(count) if count > LARGEST_FILE => {
-            Err(format!("{path}: larger than {LARGEST_FILE} bytes"))
-        }
-        other => other,
-    };
+    let copied = store(&mut stream, &partial, LARGEST_FILE, media_quota())
+        .map_err(|why| format!("{path}: {why}"));
     match copied {
         Ok(count) => std::fs::rename(&partial, destination)
             .map(|_| count)
@@ -344,6 +414,32 @@ mod tests {
         );
         assert_eq!(fully_qualified("aircache.newscenter.com"), None);
         assert_eq!(fully_qualified("a..mos"), None);
+    }
+
+    #[test]
+    fn keeps_the_media_folder_within_its_quota() {
+        let folder = std::env::temp_dir().join(format!("wbs-mos-quota-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let kept = vec![7u8; 3 * COPY_CHUNK as usize];
+        let size = kept.len() as u64;
+        let first = folder.join("first.partial");
+        assert_eq!(store(&mut kept.as_slice(), &first, size, size), Ok(size));
+        assert_eq!(std::fs::read(&first).unwrap(), kept);
+        // the folder is full: not one more byte
+        let second = folder.join("second.partial");
+        assert!(store(&mut [1u8].as_slice(), &second, size, size)
+            .unwrap_err()
+            .contains("full"));
+        assert_eq!(folder_bytes(&folder).unwrap(), size);
+        // room for part of a file: stopped at the quota, not written past it
+        assert!(store(&mut kept.as_slice(), &second, size, size + COPY_CHUNK).is_err());
+        assert_eq!(folder_bytes(&folder).unwrap(), size + COPY_CHUNK);
+        // one file past the largest size, with room in the folder
+        assert!(store(&mut kept.as_slice(), &second, size - 1, 4 * size)
+            .unwrap_err()
+            .contains("larger"));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

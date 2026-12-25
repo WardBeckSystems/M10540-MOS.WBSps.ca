@@ -172,7 +172,7 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
     assert!(device_order(3), "story C once");
 
     // profile 6: a file of the Tap's is served on the WebSocket port, and its object says where
-    let clip: Vec<u8> = (0..20_000u32).map(|index| (index % 251) as u8).collect();
+    let clip: Vec<u8> = (0..3_000_000u32).map(|index| (index % 251) as u8).collect();
     std::fs::write(transfer::media_folder().join("clip.wav"), &clip).unwrap();
     let made = post_json(
         json!({"object": {"slug": "Clip with a file", "type": "AUDIO", "file": "clip.wav"}}),

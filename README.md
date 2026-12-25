@@ -34,6 +34,10 @@ Redirection (profile 6):
 - The Tap copies the file only from the machine that sent the running order. It does not take local paths.
 - The copy goes into the media folder. The Tap keeps it as one of its own objects.
 - Limits: 4 GiB for each file, 4 copies at a time, 256 copies kept.
+- The media folder has a quota: 16 GiB (`WBS_MOS_MEDIA_QUOTA`). All files in the folder count. The Tap refuses a
+  copy that does not fit and removes the part that it wrote. The Tap does not delete files: to make room, delete
+  files from the folder.
+- A file is never held whole in memory. The Tap streams it to the disk and from the disk.
 - The Tap serves its own files as `GET /mos/media/<file>` on the WebSocket port. An object made with a `file` field
   carries that `<objPaths>`.
 - The media files and the WebSocket check the Host and the Origin, as the other module ports of the Tap do.
@@ -148,6 +152,7 @@ Settings in the environment of the Tap:
 | `WBS_MOS_LIVE` | not set | `1` opens the ports to the network |
 | `WBS_MOS_FILE` | `mos.json` beside the Tap log | The saved settings, peers, objects and running orders |
 | `WBS_MOS_MEDIA` | `mos-media` beside the Tap log | The media folder |
+| `WBS_MOS_MEDIA_QUOTA` | `17179869184` (16 GiB) | The most bytes that the media folder holds |
 | `WBS_MOS_MEDIA_BASE` | `http://<host>.local:<WebSocket port>/mos/media/` | The address that other machines copy the Tap's files from |
 
 `rust/src/lib.rs` says each field. `cargo test -p wbs-mos` runs the Tap as a newsroom system against itself as a MOS
