@@ -23,6 +23,7 @@
 import { ShownTimer } from '../../src/modules/visible-loop';
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
 import { tapBase } from '../../src/core/tap-base';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
 /** The model number: the port it works on (user, 2026-12-17: "if it opperates on a port use that number"). */
 const MODEL = 'M10540';
@@ -35,9 +36,6 @@ const MONITOR_POLL_MILLISECONDS = 400;
 /** The rows kept on the strip. */
 const STRIP_ROWS = 400;
 
-/** Escapes text for HTML (HyperText Markup Language). Why: IDs, slugs and messages from the network go into the page. */
-const escapeHtml = (value: unknown) =>
-  String(value ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 
 /** One port of a link, as GET /api/mos gives it. */
 interface Link { connected: boolean; how: string; error: string; sent: number; answered: number; failed: number; waiting: number; passive: boolean }
@@ -310,23 +308,23 @@ export class MosView {
     const devices = status.peers.filter((peer) => peer.role === 'mos');
     for (const selector of ['#mosOrderPeer', '#mosAskPeer']) {
       const select = this.find<HTMLSelectElement>(selector);
-      const options = devices.map((peer) => `<option value="${escapeHtml(peer.name)}">${escapeHtml(peer.name)}</option>`).join('') || '<option value="">NO MOS DEVICE</option>';
+      const options = devices.map((peer) => `<option value="${escapeMarkup(peer.name)}">${escapeMarkup(peer.name)}</option>`).join('') || '<option value="">NO MOS DEVICE</option>';
       if (select.dataset.options !== options) { const chosen = select.value; select.innerHTML = options; select.dataset.options = options; if (chosen) select.value = chosen; }
     }
     const orderRow = (line: OrderLine, newsroom: string) => {
       const picked = this.picked?.orderIdentifier === line.roID && this.picked.newsroom === newsroom;
-      return `<div class="mos-r mos-pick${picked ? ' mos-on' : ''}" data-mos-pick="${escapeHtml(line.roID)}" data-mos-ncs="${escapeHtml(newsroom)}"><span class="mos-a">${escapeHtml(line.slug || line.roID)}</span>`
-        + `<span class="snmp-v">${line.stories} ST · ${line.items} IT${line.air ? ` · ${escapeHtml(line.air)}` : ''}${newsroom ? ` · ${escapeHtml(newsroom)}` : line.sent_to?.length ? ` → ${escapeHtml(line.sent_to.join(', '))}` : ''}</span></div>`;
+      return `<div class="mos-r mos-pick${picked ? ' mos-on' : ''}" data-mos-pick="${escapeMarkup(line.roID)}" data-mos-ncs="${escapeMarkup(newsroom)}"><span class="mos-a">${escapeMarkup(line.slug || line.roID)}</span>`
+        + `<span class="snmp-v">${line.stories} ST · ${line.items} IT${line.air ? ` · ${escapeMarkup(line.air)}` : ''}${newsroom ? ` · ${escapeMarkup(newsroom)}` : line.sent_to?.length ? ` → ${escapeMarkup(line.sent_to.join(', '))}` : ''}</span></div>`;
     };
     this.find('[data-mos-device-orders]').innerHTML = status.device.orders.map((line) => orderRow(line, line.ncs ?? '')).join('') || '<div class="mos-r mos-none">NONE YET</div>';
     this.find('[data-mos-own-orders]').innerHTML = status.ncs.orders.map((line) => orderRow(line, '')).join('') || '<div class="mos-r mos-none">NONE: MAKE ONE</div>';
-    const objectRow = (object: Record<string, any>, own: boolean) => `<div class="mos-r"><span class="mos-a">${escapeHtml(object.objSlug)}</span>`
-      + `<span class="snmp-v">${escapeHtml(object.objType)} · ${escapeHtml(object.objID)}${own ? '' : ` · ${escapeHtml(object['@mos'])}`}</span>`
-      + (own ? `<button type="button" class="dv-x" data-mos-drop-object="${escapeHtml(object.objID)}" title="Drop it: each newsroom system is told (DELETED)">×</button>` : '<span></span>') + '</div>';
+    const objectRow = (object: Record<string, any>, own: boolean) => `<div class="mos-r"><span class="mos-a">${escapeMarkup(object.objSlug)}</span>`
+      + `<span class="snmp-v">${escapeMarkup(object.objType)} · ${escapeMarkup(object.objID)}${own ? '' : ` · ${escapeMarkup(object['@mos'])}`}</span>`
+      + (own ? `<button type="button" class="dv-x" data-mos-drop-object="${escapeMarkup(object.objID)}" title="Drop it: each newsroom system is told (DELETED)">×</button>` : '<span></span>') + '</div>';
     this.find('[data-mos-own-objects]').innerHTML = status.device.objects.map((object) => objectRow(object, true)).join('') || '<div class="mos-r mos-none">NONE: MAKE ONE</div>';
     // profile 6: the objects of other machines' items, copied here
-    this.find('[data-mos-copies]').innerHTML = (status.ncs.transfers ?? []).map((copy) => `<div class="mos-r${copy.state === 'failed' ? ' mos-bad' : ''}" title="${escapeHtml(copy.from)}${copy.error ? ` · ${escapeHtml(copy.error)}` : ''}">`
-      + `<span class="mos-a">${escapeHtml(copy.objID)}</span><span class="snmp-v">${escapeHtml(copy.mosID)} · ${escapeHtml(copy.state.toUpperCase())}${copy.bytes ? ` · ${Math.round(copy.bytes / 1024)} KB` : ''}</span><span></span></div>`).join('')
+    this.find('[data-mos-copies]').innerHTML = (status.ncs.transfers ?? []).map((copy) => `<div class="mos-r${copy.state === 'failed' ? ' mos-bad' : ''}" title="${escapeMarkup(copy.from)}${copy.error ? ` · ${escapeMarkup(copy.error)}` : ''}">`
+      + `<span class="mos-a">${escapeMarkup(copy.objID)}</span><span class="snmp-v">${escapeMarkup(copy.mosID)} · ${escapeMarkup(copy.state.toUpperCase())}${copy.bytes ? ` · ${Math.round(copy.bytes / 1024)} KB` : ''}</span><span></span></div>`).join('')
       || '<div class="mos-r mos-none">NONE: AN ITEM OF ANOTHER MACHINE IS COPIED</div>';
     this.find('[data-mos-their-objects]').innerHTML = status.ncs.objects.slice(0, 200).map((object) => objectRow(object, false)).join('') || '<div class="mos-r mos-none">NONE: ASK A DEVICE</div>';
     this.find('[data-mos-log]').textContent = status.events.slice(0, 6).map((event) => event.msg).join('\n');
@@ -338,11 +336,11 @@ export class MosView {
       const link = peer.links?.[port];
       if (!link) return '';
       const state = link.connected ? 'mos-up' : link.error ? 'mos-down' : '';
-      return `<i class="mos-lamp ${state}" title="${escapeHtml(port.toUpperCase())}: ${escapeHtml(link.how || link.error || 'idle')} · ${link.sent} sent · ${link.answered} answered · ${link.failed} failed${link.waiting ? ` · ${link.waiting} waiting` : ''}"></i>`;
+      return `<i class="mos-lamp ${state}" title="${escapeMarkup(port.toUpperCase())}: ${escapeMarkup(link.how || link.error || 'idle')} · ${link.sent} sent · ${link.answered} answered · ${link.failed} failed${link.waiting ? ` · ${link.waiting} waiting` : ''}"></i>`;
     };
-    const model = peer.machine ? ` · ${escapeHtml(String(peer.machine.manufacturer ?? ''))} ${escapeHtml(String(peer.machine.model ?? ''))}` : '';
-    return `<div class="mos-r"><span class="mos-a">${escapeHtml(peer.name)}</span><span class="snmp-v">${peer.role === 'mos' ? 'MOS' : 'NCS'} · ${escapeHtml(peer.host)}${peer.websocket ? ` · WS ${peer.websocket}` : ''}${peer.found ? ' · CALLED IN' : ''}${model} ${['lower', 'upper', 'query'].map(lamp).join('')}</span>`
-      + `<button type="button" class="dv-x" data-mos-drop="${escapeHtml(peer.name)}" title="Drop this peer">×</button></div>`;
+    const model = peer.machine ? ` · ${escapeMarkup(String(peer.machine.manufacturer ?? ''))} ${escapeMarkup(String(peer.machine.model ?? ''))}` : '';
+    return `<div class="mos-r"><span class="mos-a">${escapeMarkup(peer.name)}</span><span class="snmp-v">${peer.role === 'mos' ? 'MOS' : 'NCS'} · ${escapeMarkup(peer.host)}${peer.websocket ? ` · WS ${peer.websocket}` : ''}${peer.found ? ' · CALLED IN' : ''}${model} ${['lower', 'upper', 'query'].map(lamp).join('')}</span>`
+      + `<button type="button" class="dv-x" data-mos-drop="${escapeMarkup(peer.name)}" title="Drop this peer">×</button></div>`;
   }
 
   /** Paints the picked order: its stories and items with their statuses. */
@@ -351,11 +349,11 @@ export class MosView {
     this.find('[data-mos-order-head]').textContent = order ? `${order.slug || order.roID}${order.air ? ` · ${order.air}` : ''}${order.status ? ` · ${order.status}` : ''}` : 'PICK AN ORDER';
     this.find('[data-mos-controls]').classList.toggle('mos-off', !own);
     this.find('[data-mos-order]').innerHTML = !order ? '' : order.stories.map((story) =>
-      `<div class="mos-r mos-story"><span class="mos-a">${escapeHtml(story.number ? `${story.number} ` : '')}${escapeHtml(story.slug || story.storyID)}</span><span class="snmp-v">${escapeHtml(story.status ?? '')}</span><span></span></div>`
+      `<div class="mos-r mos-story"><span class="mos-a">${escapeMarkup(story.number ? `${story.number} ` : '')}${escapeMarkup(story.slug || story.storyID)}</span><span class="snmp-v">${escapeMarkup(story.status ?? '')}</span><span></span></div>`
       + story.items.map((item) => {
         const picked = this.item?.storyID === story.storyID && this.item.itemID === item.itemID;
-        return `<div class="mos-r mos-item${picked ? ' mos-on' : ''}" data-mos-story="${escapeHtml(story.storyID)}" data-mos-item="${escapeHtml(item.itemID)}"><span class="mos-a">${escapeHtml(item.slug || item.objID)}</span>`
-          + `<span class="snmp-v">${escapeHtml(item.mosID)}${item.channel ? ` · ${escapeHtml(item.channel)}` : ''}</span><span class="mos-status mos-${escapeHtml((item.status ?? '').toLowerCase())}">${escapeHtml(item.status ?? '')}</span></div>`;
+        return `<div class="mos-r mos-item${picked ? ' mos-on' : ''}" data-mos-story="${escapeMarkup(story.storyID)}" data-mos-item="${escapeMarkup(item.itemID)}"><span class="mos-a">${escapeMarkup(item.slug || item.objID)}</span>`
+          + `<span class="snmp-v">${escapeMarkup(item.mosID)}${item.channel ? ` · ${escapeMarkup(item.channel)}` : ''}</span><span class="mos-status mos-${escapeMarkup((item.status ?? '').toLowerCase())}">${escapeMarkup(item.status ?? '')}</span></div>`;
       }).join('')).join('') || '<div class="mos-r mos-none">NO STORIES</div>';
   }
 
@@ -387,13 +385,13 @@ export class MosView {
     if (atEnd) strip.scrollTop = strip.scrollHeight;
   }
 
-  /** One row of the strip as HTML. */
+  /** One row of the strip as HTML (HyperText Markup Language). */
   private row(row: Row): string {
     const time = new Date(row.t * 1000);
     const clock = `${time.toLocaleTimeString([], { hour12: false })}.${String(time.getMilliseconds()).padStart(3, '0')}`;
     const bad = /refused|not a|no running|unknown|NACK/i.test(row.did) || /<status>NACK</.test(row.text);
-    return `<div class="mos-m mos-${row.dir}${bad ? ' mos-bad' : ''}" data-mos-row="${row.n}" title="${escapeHtml(row.peer)} · ${escapeHtml(row.port)}"><span class="mos-t">${clock}</span><span class="mos-d">${row.dir === 'in' ? 'IN' : 'OUT'}</span>`
-      + `<span class="mos-a">${escapeHtml(row.kind)}</span><span class="snmp-v">${escapeHtml(row.peer)}${row.id != null ? ` #${row.id}` : ''}</span><span class="mos-did">${escapeHtml(row.did)}</span></div>`;
+    return `<div class="mos-m mos-${row.dir}${bad ? ' mos-bad' : ''}" data-mos-row="${row.n}" title="${escapeMarkup(row.peer)} · ${escapeMarkup(row.port)}"><span class="mos-t">${clock}</span><span class="mos-d">${row.dir === 'in' ? 'IN' : 'OUT'}</span>`
+      + `<span class="mos-a">${escapeMarkup(row.kind)}</span><span class="snmp-v">${escapeMarkup(row.peer)}${row.id != null ? ` #${row.id}` : ''}</span><span class="mos-did">${escapeMarkup(row.did)}</span></div>`;
   }
 
   /** Gives what a control here is on the TAP. Why: the card that a resting pointer opens shows it. */
