@@ -1,22 +1,24 @@
 [package]
 name = "wbs-mos"
 description = "MOS (the XTM's CONTROL → MOS, model M10540): the Media Object Server protocol 2.8.5 and 4.0 both ways — the Tap a MOS device to newsroom systems (running orders, profiles 0-7) and a newsroom system to MOS devices, on TCP :10540/:10541/:10542 (UCS-2) and the 4.0 WebSocket :10543"
-version.workspace = true
-edition.workspace = true
-license-file.workspace = true
-publish.workspace = true
+version = "26.12.22"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
 build = "build.rs"
 
 [lib]
 name = "wbs_mos"
 
+# The shared crates come from Ward-Beck-Module-Core by tag, so that a clone of this repository builds alone; the
+# Audio Tap patches that address to its core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
 [dependencies]
-serde_json.workspace = true
-tungstenite.workspace = true
-wbs-common.workspace = true
-wbs-log.workspace = true
-wbs-plugin.workspace = true
-wbs-sdp.workspace = true
+serde_json = { version = "1", features = ["preserve_order"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+wbs-common = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
+wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
+wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
+wbs-sdp = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
 
 [build-dependencies]
-wbs-plugin-build.workspace = true
+wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
