@@ -28,6 +28,20 @@ pub const PROFILES: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 /// a caller must not grow the saved state without limit (business case audit 2026-12-20, security F4).
 const MOST_FOUND_PEERS: usize = 64;
 const MOST_ORDERS: usize = 256;
+/// The most machine descriptions and searchable schemas kept, and the most story bodies of one running order. Why:
+/// each is kept under a name that the caller chooses.
+const MOST_DESCRIPTIONS: usize = 256;
+const MOST_STORY_BODIES: usize = 4096;
+
+/// Keeps `value` under `key` in `map`, unless the key is new and the map holds `most` entries already. Gives false when
+/// it was not kept. Why: a caller must not grow the memory without limit (security audit 2026-12-24, #41).
+pub(crate) fn keep_at_most<Value>(map: &mut std::collections::BTreeMap<String, Value>, key: String, value: Value, most: usize) -> bool {
+    if map.len() >= most && !map.contains_key(&key) {
+        return false;
+    }
+    map.insert(key, value);
+    true
+}
 
 /// The answers kept for a retry. Why: a request sent again is answered again, not done twice.
 const KEPT_ANSWERS: usize = 128;
@@ -241,7 +255,7 @@ fn common(peer: &str, message: &Message, as_role: Role) -> Option<(Vec<Message>,
             } else {
                 identifier
             };
-            state().machines.insert(key, body.clone());
+            keep_at_most(&mut state().machines, key, body.clone(), MOST_DESCRIPTIONS);
             (
                 Vec::new(),
                 format!("{} {}", body.text_of("manufacturer"), body.text_of("model")),
@@ -393,6 +407,9 @@ fn as_device(peer: &str, message: &Message) -> (Vec<Message>, String) {
             // the answer to the Tap's roReq, come in on its own: kept as the order
             let result = RunningOrder::from_message(body).map(|order| {
                 let mut current = state();
+                if !current.device_orders.contains_key(&key) && current.device_orders.len() >= MOST_ORDERS {
+                    return format!("{MOST_ORDERS} running orders are kept already: not kept");
+                }
                 current.device_orders.insert(key.clone(), order);
                 current.save();
                 "kept".to_string()
@@ -431,8 +448,11 @@ fn as_device(peer: &str, message: &Message) -> (Vec<Message>, String) {
             let mut current = state();
             let result = match current.device_orders.get_mut(&key) {
                 Some(order) => {
-                    order.bodies.insert(body.text_of("storyID"), body.clone());
-                    Ok(format!("story {} body", body.text_of("storyID")))
+                    if keep_at_most(&mut order.bodies, body.text_of("storyID"), body.clone(), MOST_STORY_BODIES) {
+                        Ok(format!("story {} body", body.text_of("storyID")))
+                    } else {
+                        Err(format!("{MOST_STORY_BODIES} story bodies are kept already"))
+                    }
                 }
                 None => Err(format!("no running order {running_order_id}")),
             };
@@ -696,7 +716,7 @@ fn as_newsroom(peer: &str, message: &Message) -> (Vec<Message>, String) {
             )
         }
         "mosListSearchableSchema" => {
-            state().schemas.insert(mos, body.text_of("mosSchema"));
+            keep_at_most(&mut state().schemas, mos, body.text_of("mosSchema"), MOST_DESCRIPTIONS);
             (Vec::new(), "schema".into())
         }
         "roElementStat" | "roItemStat" => {

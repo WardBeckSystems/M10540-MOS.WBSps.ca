@@ -378,3 +378,12 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
         .any(|(_, order)| order == "FROM-A-PAGE"));
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn a_caller_cannot_grow_a_kept_map_without_limit() {
+    let mut map = std::collections::BTreeMap::new();
+    assert!(crate::handle::keep_at_most(&mut map, "first".to_string(), 1, 1));
+    assert!(!crate::handle::keep_at_most(&mut map, "second".to_string(), 2, 1));
+    assert!(crate::handle::keep_at_most(&mut map, "first".to_string(), 3, 1), "a kept name can change");
+    assert_eq!(map.into_iter().collect::<Vec<_>>(), vec![("first".to_string(), 3)]);
+}

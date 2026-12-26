@@ -68,6 +68,14 @@ fn folder_bytes(folder: &Path) -> std::io::Result<u64> {
     Ok(total)
 }
 
+/// The name of a copy while it arrives: the whole name of `destination`, then `.partial`. Why: with the extension
+/// replaced, `clip.mov` and `clip.mp4` copied together wrote into one file.
+fn partial_path(destination: &Path) -> std::path::PathBuf {
+    let mut name = destination.as_os_str().to_owned();
+    name.push(".partial");
+    name.into()
+}
+
 /// Streams `source` into the file `partial` a chunk at a time, refused past `largest` bytes for this file or when
 /// the files of its folder would hold more than `quota` bytes. Gives the byte count.
 fn store(source: &mut impl Read, partial: &Path, largest: u64, quota: u64) -> Result<u64, String> {
@@ -269,7 +277,7 @@ pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Re
     if status != "200" {
         return Err(format!("{path}: HTTP {status}"));
     }
-    let partial = destination.with_extension("partial");
+    let partial = partial_path(destination);
     let copied = store(&mut stream, &partial, LARGEST_FILE, media_quota())
         .map_err(|why| format!("{path}: {why}"));
     match copied {
@@ -423,6 +431,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let kept = vec![7u8; 3 * COPY_CHUNK as usize];
         let size = kept.len() as u64;
+        assert_ne!(partial_path(&folder.join("clip.mov")), partial_path(&folder.join("clip.mp4")));
         let first = folder.join("first.partial");
         assert_eq!(store(&mut kept.as_slice(), &first, size, size), Ok(size));
         assert_eq!(std::fs::read(&first).unwrap(), kept);
