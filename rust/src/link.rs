@@ -13,6 +13,7 @@
 //! - Both ways on one socket: a request that comes in on the Tap's own connection is answered there too, and in
 //!   passive mode (MOS 4.0) a peer that dialled in with passive=true is sent the Tap's own messages on that socket.
 
+use wbs_common::limit::{ConnectionLimit, MAXIMUM_CONNECTIONS};
 use crate::handle::{self, Origin};
 use crate::message::{is_answer, Message, Port};
 use crate::wire::{Decoder, Encoding, NOT_MOS};
@@ -622,6 +623,7 @@ fn accept_tcp(listener: TcpListener, port: Port) {
 
 /// `accept_tcp`, with the address of each caller from `address_of`.
 fn accept_tcp_callers(listener: TcpListener, port: Port, address_of: fn(&TcpStream) -> Option<IpAddr>) {
+    let limit = ConnectionLimit::new("MOS", MAXIMUM_CONNECTIONS);
     for stream in listener.incoming().flatten() {
         // Each MOS message can change a running order or an object, so a caller that may not write gets no connection.
         let caller = address_of(&stream);
@@ -638,7 +640,7 @@ fn accept_tcp_callers(listener: TcpListener, port: Port, address_of: fn(&TcpStre
             .peer_addr()
             .map(|address| address.ip().to_string())
             .unwrap_or_default();
-        wbs_common::spawn_named(&format!("mos-in-{}", port.name()), move || {
+        limit.spawn(&format!("mos-in-{}", port.name()), move || {
             let label = format!("{address} in");
             let _ = run(
                 Transport::tcp(stream),
@@ -693,9 +695,10 @@ fn accept_websocket(listener: TcpListener) {
 /// `accept_websocket`, with the address of each caller from `address_of`. The GET of a media file is a read: it stays
 /// open to every caller.
 fn accept_websocket_callers(listener: TcpListener, address_of: fn(&TcpStream) -> Option<IpAddr>) {
+    let limit = ConnectionLimit::new("MOS WebSocket", MAXIMUM_CONNECTIONS);
     for stream in listener.incoming().flatten() {
         let caller = address_of(&stream);
-        wbs_common::spawn_named("mos-in-ws", move || {
+        limit.spawn("mos-in-ws", move || {
             let address = stream
                 .peer_addr()
                 .map(|address| address.ip().to_string())
