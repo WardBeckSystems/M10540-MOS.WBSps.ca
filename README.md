@@ -13,7 +13,7 @@ The MOS protocol (Media Object Server, [mosprotocol.com](https://mosprotocol.com
 Audio Tap, both ways. The Tap is a MOS device to newsroom computer systems (ENPS, iNEWS, Octopus, OpenMedia …): they
 send it their running orders, play them and ask for its objects. And it is a newsroom system to MOS devices
 (character generators, video servers, prompters): it sends them its own running orders, cues and plays their items, and
-asks for their objects. In the XTM: CONTROL → MOS. The number is the lower MOS port.
+asks for their objects. In the XTM: NMOS → MOS. The number is the lower MOS port.
 
 Profiles 0 to 7, from the MOS 4.0 and 2.8.5 documents (no code of another MOS library is used):
 

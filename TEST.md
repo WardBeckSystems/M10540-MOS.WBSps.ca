@@ -19,14 +19,14 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 |---|---|
 | Links | The links in the Markdown of this repository |
 | `cargo test -p wbs-mos` | The XML reader, the encodings, the messages, the running order changes, and the Tap as a newsroom system against itself as a MOS device (TCP and WebSocket) |
-| The XTM, headless, on CONTROL → MOS and MOS 2 | The four M10540 modules |
+| The XTM, headless, on NMOS → MOS and MOS 2 | The four M10540 modules |
 | `GET /api/mos`, `/api/mos/monitor`, `/api/mos/timeline` (only when the Tap answers) | The keys in the JSON file |
 
 To run only the Rust tests, run `cargo test -p wbs-mos` in the folder of the Audio Tap.
 
 ## Test by hand
 
-Start the Audio Tap and open the XTM at CONTROL → MOS. This procedure uses one Tap as both sides.
+Start the Audio Tap and open the XTM at NMOS → MOS. This procedure uses one Tap as both sides.
 
 1. On MOS LINK, make sure that the module shows the TCP and WebSocket ports.
 2. Add a peer: HOST `127.0.0.1`, ITS ID = the MOS ID of this Tap, IT IS `A MOS DEVICE`. Make sure that the peer shows.

@@ -1,6 +1,6 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * MOS (Media Object Server protocol, mosprotocol.com), a tab of CONTROL: the faces of the TAP's MOS, both ways.
+ * MOS (Media Object Server protocol, mosprotocol.com), a tab of the discovery view (its key is in NMOS (Networked Media Open Specifications)): the faces of the TAP's MOS, both ways.
  *
  * Why: the user asked for it (user, 2026-12-20: "https://mosprotocol.com/current-version/ i would like to add a full
  * MOS protocol in and out"). The TAP does the work (this repository's rust/: TCP (Transmission Control Protocol)
@@ -17,7 +17,7 @@
  *   Language).
  *
  * The messages that mean something also go on the loudness timeline (src/app/mos-feed.ts). The face polls only while
- * it is shown. Used by the XTM's (Ward-Beck XTM console's) src/views/discovery-view.ts (the MOS tab of CONTROL).
+ * it is shown. Used by the XTM's (Ward-Beck XTM console's) src/views/discovery-view.ts (the MOS tab in NMOS).
  */
 
 import { ShownTimer } from '../../src/modules/visible-loop';
@@ -70,7 +70,7 @@ interface Row { 'n': number; 't': number; 'dir': 'in' | 'out'; peer: string; por
 /** The reply of GET /api/mos/monitor. */
 interface Monitor { rows: Row[]; next: number; paused: boolean }
 
-/** The MOS LINK, RUNNING ORDERS, OBJECTS and MONITOR modules. Why: the CONTROL rack mounts them in one element. */
+/** The MOS LINK, RUNNING ORDERS, OBJECTS and MONITOR modules. Why: the discovery view mounts them in one element. */
 export class MosView {
   private status: Mos | null = null;
   private online: boolean | null = null;
@@ -89,7 +89,7 @@ export class MosView {
   /** Keeps the element that the view draws in. */
   constructor(private element: HTMLElement) {}
 
-  /** Draws the modules, connects the keys and starts the polls. Why: the CONTROL rack calls it once. */
+  /** Draws the modules, connects the keys and starts the polls. Why: the discovery view calls it once. */
   build(): this {
     const top = `<div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>${MODEL}</span></div>`;
     this.element.innerHTML = `
