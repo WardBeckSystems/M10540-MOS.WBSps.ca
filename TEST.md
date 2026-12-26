@@ -38,3 +38,11 @@ Start the Audio Tap and open the XTM at NMOS → MOS. This procedure uses one Ta
 This procedure is not tested.
 
 Last test by hand: not recorded.
+
+## Test this repository alone
+
+A clone of this repository is enough: the shared crates come from git.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml
+```
