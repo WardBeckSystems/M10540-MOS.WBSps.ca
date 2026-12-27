@@ -376,7 +376,97 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
         .device_orders
         .keys()
         .any(|(_, order)| order == "FROM-A-PAGE"));
+
+    each_device_message_reaches_its_handler();
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The device messages that the steps above do not check the answer of, one after the other, each with what its own
+/// handler answers or keeps. Why: as_device only chooses the handler, so a wrong or empty arm must be seen here.
+fn each_device_message_reaches_its_handler() {
+    let origin = handle::Origin {
+        port: Port::Upper,
+        address: "127.0.0.1".into(),
+    };
+    // messageIDs of their own, so none is taken for a retry
+    let mut message_id = 900_000;
+    let mut told = |xml_text: &str| {
+        message_id += 1;
+        let body = xml::parse(xml_text).unwrap();
+        let message = Message::new("tap.mos", "tap.ncs", Some(message_id), body);
+        handle::receive(&origin, &message)
+            .into_iter()
+            .map(|answer| answer.body)
+            .collect::<Vec<_>>()
+    };
+    let key = ("tap.ncs".to_string(), "ARMS".to_string());
+    let kept_order = || state().device_orders.get(&key).cloned();
+
+    // roList comes in on its own and is kept; roReq gives it back
+    assert!(told("<roList><roID>ARMS</roID><roSlug>ARMS</roSlug><story><storyID>A</storyID></story></roList>").is_empty());
+    assert!(kept_order().is_some(), "roList kept");
+    let listed = told("<roReq><roID>ARMS</roID></roReq>");
+    assert_eq!(listed[0].name, "roList");
+    assert_eq!(listed[0].text_of("roID"), "ARMS");
+
+    assert!(
+        told("<roListAll><ro><roID>ONE</roID></ro><ro><roID>TWO</roID></ro></roListAll>")
+            .is_empty()
+    );
+    assert!(
+        monitor("since=0")["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["did"] == "2 running orders on the NCS"),
+        "roListAll counted"
+    );
+
+    for command in [
+        "<roCtrl><roID>ARMS</roID><storyID>A</storyID><command>EXECUTE</command></roCtrl>",
+        "<roItemCue><roID>ARMS</roID><storyID>A</storyID><roEventType>Cue</roEventType></roItemCue>",
+    ] {
+        assert_eq!(told(command)[0].text_of("roStatus"), "OK", "{command}");
+    }
+
+    assert_eq!(
+        told("<roStorySend><roID>ARMS</roID><storyID>A</storyID></roStorySend>")[0]
+            .text_of("roStatus"),
+        "OK"
+    );
+    assert!(
+        kept_order().unwrap().bodies.contains_key("A"),
+        "story body kept"
+    );
+
+    assert_eq!(
+        told("<roReadyToAir><roID>ARMS</roID><roAir>READY</roAir></roReadyToAir>")[0]
+            .text_of("roStatus"),
+        "OK"
+    );
+    assert_eq!(kept_order().unwrap().air.as_deref(), Some("READY"));
+
+    assert_eq!(
+        told("<roDelete><roID>ARMS</roID></roDelete>")[0].text_of("roStatus"),
+        "OK"
+    );
+    assert!(kept_order().is_none(), "roDelete");
+
+    let unknown = told("<mosReqObj><objID>NONE</objID></mosReqObj>");
+    assert_eq!(unknown[0].name, "mosAck");
+    assert_eq!(unknown[0].text_of("statusDescription"), "unknown object");
+
+    let acted = told("<mosReqObjAction operation=\"NEW\"><objID>ACTED</objID><objSlug>Acted on</objSlug></mosReqObjAction>");
+    assert_eq!(acted[0].text_of("status"), "ACK");
+    assert!(state()
+        .objects
+        .iter()
+        .any(|object| object.text_of("objID") == "ACTED"));
+
+    assert_eq!(
+        told("<mosReqSearchableSchema/>")[0].name,
+        "mosListSearchableSchema"
+    );
 }
 
 #[test]
