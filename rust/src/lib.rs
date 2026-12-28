@@ -21,9 +21,9 @@
 //!
 //! Files: xml.rs (the XML (Extensible Markup Language) reader and writer), wire.rs (the encoding and the message
 //! ends), message.rs (the envelope, the kinds and their ports, the times), running.rs (a running order and its
-//! changes), handle.rs (what each message does and what answers it), received.rs (the objects devices told of, within
-//! limits), link.rs (the sockets: the listeners and one
-//! sender per peer and port), plugin.rs (the Tap host).
+//! changes), handle/ (what each message does and what answers it: as a MOS device, as an NCS, and for the API),
+//! received.rs (the objects devices told of, within limits), link.rs (the sockets: the listeners and one sender per
+//! peer and port), plugin.rs (the Tap host).
 //!
 //! API (Application Programming Interface):
 //!   GET  /api/mos                     {settings, serving, peers, device: {orders, objects}, ncs: {orders, objects, machines, found}, events, counts}

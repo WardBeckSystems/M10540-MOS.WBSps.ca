@@ -378,7 +378,10 @@ The profile publishes no parameters. Control MOS with the API above.
 | File | Job |
 |---|---|
 | `rust/src/lib.rs` | The settings, the state, `mos.json`, `GET` and `POST` of the API |
-| `rust/src/handle.rs` | What each message does, and its answer |
+| `rust/src/handle/mod.rs` | Which of the two machines a message is for, the retries, and the messages that both take |
+| `rust/src/handle/device.rs` | The Tap as a MOS device: one handler for each message family (`device/running_orders.rs`, `device/objects.rs`) |
+| `rust/src/handle/newsroom.rs` | The Tap as a newsroom system: each message from a MOS device |
+| `rust/src/handle/api.rs` | What a `POST` asks to be sent or kept |
 | `rust/src/link.rs` | The sockets: the listeners, and one sender for each peer and port |
 | `rust/src/message.rs` | The envelope, the message kinds, their ports and the times |
 | `rust/src/running.rs` | A running order and its changes |
