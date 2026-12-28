@@ -33,9 +33,165 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State"
+        "State",
+        "X-Blocks"
       ],
-      "parameters": []
+      "parameters": [],
+      "blocks": [
+        {
+          "name": "M10540/listen",
+          "label": "LISTEN 10540-10543",
+          "role": "input",
+          "parameters": []
+        },
+        {
+          "name": "M10540/access",
+          "label": "PEER GUARD",
+          "role": "switch",
+          "parameters": []
+        },
+        {
+          "name": "M10540/decode",
+          "label": "MESSAGE DECODE",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M10540/handle",
+          "label": "MESSAGE HANDLER",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M10540/orders",
+          "label": "RUNNING ORDERS",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "M10540/objects",
+          "label": "OBJECTS",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "M10540/media",
+          "label": "MEDIA COPY",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M10540/api",
+          "label": "API /api/mos",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "M10540/queues",
+          "label": "SEND QUEUES",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "M10540/send",
+          "label": "PEER SOCKETS",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M10540/monitor",
+          "label": "MONITOR",
+          "role": "store",
+          "parameters": []
+        }
+      ],
+      "connections": [
+        {
+          "source": "M10540/listen",
+          "destination": "M10540/access",
+          "control": false
+        },
+        {
+          "source": "M10540/access",
+          "destination": "M10540/decode",
+          "control": false
+        },
+        {
+          "source": "M10540/decode",
+          "destination": "M10540/handle",
+          "control": false
+        },
+        {
+          "source": "M10540/handle",
+          "destination": "M10540/orders",
+          "control": false
+        },
+        {
+          "source": "M10540/handle",
+          "destination": "M10540/objects",
+          "control": false
+        },
+        {
+          "source": "M10540/orders",
+          "destination": "M10540/media",
+          "control": false
+        },
+        {
+          "source": "M10540/media",
+          "destination": "M10540/objects",
+          "control": false
+        },
+        {
+          "source": "M10540/api",
+          "destination": "M10540/orders",
+          "control": true
+        },
+        {
+          "source": "M10540/api",
+          "destination": "M10540/objects",
+          "control": true
+        },
+        {
+          "source": "M10540/api",
+          "destination": "M10540/queues",
+          "control": false
+        },
+        {
+          "source": "M10540/orders",
+          "destination": "M10540/queues",
+          "control": false
+        },
+        {
+          "source": "M10540/objects",
+          "destination": "M10540/queues",
+          "control": false
+        },
+        {
+          "source": "M10540/queues",
+          "destination": "M10540/send",
+          "control": false
+        },
+        {
+          "source": "M10540/handle",
+          "destination": "M10540/send",
+          "control": false
+        },
+        {
+          "source": "M10540/send",
+          "destination": "M10540/decode",
+          "control": false
+        },
+        {
+          "source": "M10540/handle",
+          "destination": "M10540/monitor",
+          "control": false
+        },
+        {
+          "source": "M10540/send",
+          "destination": "M10540/monitor",
+          "control": false
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,161 @@
+{
+ "format": 1,
+ "devices": [
+  {
+   "device": "M10540",
+   "title": "MOS Link, Running Orders, Objects and Monitor",
+   "plugin": "mos",
+   "source": [
+    "rust/src/lib.rs",
+    "rust/src/link.rs",
+    "rust/src/wire.rs",
+    "rust/src/message.rs",
+    "rust/src/handle.rs",
+    "rust/src/received.rs",
+    "rust/src/transfer.rs",
+    "rust/src/xml.rs",
+    "rust/src/plugin.rs"
+   ],
+   "blocks": [
+    {
+     "id": "listen",
+     "label": "LISTEN 10540-10543",
+     "role": "input",
+     "does": "MOS 2.8.5 TCP 10540, 10541, 10542 and MOS 4.0 WebSocket 10543; 32 connections per listener; 127.0.0.1 unless the profile serves the network"
+    },
+    {
+     "id": "access",
+     "label": "PEER GUARD",
+     "role": "switch",
+     "does": "Callers must pass WBS_CONTROL_PEERS; the WebSocket also checks Origin and Host, or takes WBS_API_TOKEN"
+    },
+    {
+     "id": "decode",
+     "label": "MESSAGE DECODE",
+     "role": "processor",
+     "does": "UCS-2 big or little endian or UTF-8, <mos> to </mos>, at most 8 Mi characters, XML depth 64"
+    },
+    {
+     "id": "handle",
+     "label": "MESSAGE HANDLER",
+     "role": "processor",
+     "does": "As MOS device or as NCS by message kind and IDs; a repeated messageID gets the first of 128 kept answers"
+    },
+    {
+     "id": "orders",
+     "label": "RUNNING ORDERS",
+     "role": "store",
+     "does": "From NCSs (at most 256) and the Tap's own; stories, items, statuses; saved in mos.json"
+    },
+    {
+     "id": "objects",
+     "label": "OBJECTS",
+     "role": "store",
+     "does": "Own mosObj objects, and device objects: 4096 and 16 MiB per device, 16 384 and 64 MiB in all"
+    },
+    {
+     "id": "media",
+     "label": "MEDIA COPY",
+     "role": "processor",
+     "does": "Profile 6: fetches item files, 4 GiB per file, 16 GiB quota, 4 at once; served at GET /mos/media/"
+    },
+    {
+     "id": "api",
+     "label": "API /api/mos",
+     "role": "control",
+     "does": "POST settings, peers, orders, control, status, objects and requests; GET status and one order"
+    },
+    {
+     "id": "queues",
+     "label": "SEND QUEUES",
+     "role": "store",
+     "does": "One per peer and port, at most 1000 messages; one unanswered at a time, 10 s wait, 3 tries"
+    },
+    {
+     "id": "send",
+     "label": "PEER SOCKETS",
+     "role": "output",
+     "does": "Dials TCP or WebSocket (5 s), or uses a passive peer's socket; heartbeat (default 30 s) and keepAlive 30 s"
+    },
+    {
+     "id": "monitor",
+     "label": "MONITOR",
+     "role": "store",
+     "does": "2000 rows for 5 minutes, text to 16 KiB, /api/mos/monitor; 2000 marks on /api/mos/timeline"
+    }
+   ],
+   "connections": [
+    [
+     "listen",
+     "access"
+    ],
+    [
+     "access",
+     "decode"
+    ],
+    [
+     "decode",
+     "handle"
+    ],
+    [
+     "handle",
+     "orders"
+    ],
+    [
+     "handle",
+     "objects"
+    ],
+    [
+     "orders",
+     "media"
+    ],
+    [
+     "media",
+     "objects"
+    ],
+    [
+     "api",
+     "orders",
+     "control"
+    ],
+    [
+     "api",
+     "objects",
+     "control"
+    ],
+    [
+     "api",
+     "queues"
+    ],
+    [
+     "orders",
+     "queues"
+    ],
+    [
+     "objects",
+     "queues"
+    ],
+    [
+     "queues",
+     "send"
+    ],
+    [
+     "handle",
+     "send"
+    ],
+    [
+     "send",
+     "decode"
+    ],
+    [
+     "handle",
+     "monitor"
+    ],
+    [
+     "send",
+     "monitor"
+    ]
+   ]
+  }
+ ]
+}

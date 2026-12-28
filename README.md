@@ -1,5 +1,46 @@
 # M10540 MOS
 
+<!-- made:blocks -->
+## Block diagrams
+
+Solid lines: audio or data. Dotted lines: side chain or control. What each block does: [BLOCKS.md](BLOCKS.md).
+
+### M10540 MOS Link, Running Orders, Objects and Monitor
+
+```mermaid
+flowchart LR
+    M10540__listen(["LISTEN 10540-10543"])
+    M10540__access{{"PEER GUARD"}}
+    M10540__decode["MESSAGE DECODE"]
+    M10540__handle["MESSAGE HANDLER"]
+    M10540__orders[("RUNNING ORDERS")]
+    M10540__objects[("OBJECTS")]
+    M10540__media["MEDIA COPY"]
+    M10540__api[["API /api/mos"]]
+    M10540__queues[("SEND QUEUES")]
+    M10540__send(["PEER SOCKETS"])
+    M10540__monitor[("MONITOR")]
+    M10540__listen --> M10540__access
+    M10540__access --> M10540__decode
+    M10540__decode --> M10540__handle
+    M10540__handle --> M10540__orders
+    M10540__handle --> M10540__objects
+    M10540__orders --> M10540__media
+    M10540__media --> M10540__objects
+    M10540__api -.-> M10540__orders
+    M10540__api -.-> M10540__objects
+    M10540__api --> M10540__queues
+    M10540__orders --> M10540__queues
+    M10540__objects --> M10540__queues
+    M10540__queues --> M10540__send
+    M10540__handle --> M10540__send
+    M10540__send --> M10540__decode
+    M10540__handle --> M10540__monitor
+    M10540__send --> M10540__monitor
+```
+
+<!-- /made:blocks -->
+
 <!-- made:top -->
 | Module | What it does | Live module | Archive document | Core code |
 |---|---|---|---|---|
