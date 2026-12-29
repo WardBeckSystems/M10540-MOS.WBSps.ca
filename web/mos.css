@@ -1,5 +1,5 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
-/* MOS in CONTROL (MOS.WBSps.ca/web): the MOS LINK, RUNNING ORDERS, OBJECTS and MONITOR modules, laid out as the OSC
+/* MOS in CONTROL (SUB MODULE - MOS.WBSps.ca/web): the MOS LINK, RUNNING ORDERS, OBJECTS and MONITOR modules, laid out as the OSC
    ones, the lists on the paper strip the SNMP tree uses, theme tokens */
 .mos-bay { display: flex; flex: none; }
 .routing-unit .mos-bay { display: contents; }
