@@ -1,10 +1,10 @@
-# Block diagrams: MOS.WBSps.ca
+# Block diagrams: SUB MODULE - MOS.WBSps.ca
 
 Written from `blocks.json` by `tools/block_diagrams.py`; do not edit by hand. Solid lines: audio or data. Dotted lines: side chain or control.
 
 ## M10540 MOS Link, Running Orders, Objects and Monitor
 
-Read from: [rust/src/lib.rs](rust/src/lib.rs), [rust/src/link.rs](rust/src/link.rs), [rust/src/wire.rs](rust/src/wire.rs), [rust/src/message.rs](rust/src/message.rs), [rust/src/handle.rs](rust/src/handle.rs), [rust/src/received.rs](rust/src/received.rs), [rust/src/transfer.rs](rust/src/transfer.rs), [rust/src/xml.rs](rust/src/xml.rs), [rust/src/plugin.rs](rust/src/plugin.rs)
+Read from: [rust/src/lib.rs](rust/src/lib.rs), [rust/src/link.rs](rust/src/link.rs), [rust/src/wire.rs](rust/src/wire.rs), [rust/src/message.rs](rust/src/message.rs), [rust/src/handle/mod.rs](rust/src/handle/mod.rs), [rust/src/handle/api.rs](rust/src/handle/api.rs), [rust/src/handle/device.rs](rust/src/handle/device.rs), [rust/src/handle/newsroom.rs](rust/src/handle/newsroom.rs), [rust/src/received.rs](rust/src/received.rs), [rust/src/transfer.rs](rust/src/transfer.rs), [rust/src/xml.rs](rust/src/xml.rs), [rust/src/plugin.rs](rust/src/plugin.rs)
 
 ```mermaid
 flowchart LR
