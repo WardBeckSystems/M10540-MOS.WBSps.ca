@@ -6,8 +6,33 @@ use super::{DeviceRequest, Reply};
 use crate::assets::refuse_offered;
 use crate::handle::{answer, object_acknowledge, send_to};
 use crate::message::now_text;
+use crate::received::{held_bytes, MOST_BYTES_OF_A_DEVICE, MOST_OBJECTS_OF_A_DEVICE};
 use crate::xml::Element;
 use crate::{event, state, Role};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+/// The longest pause between two objects that mosReqAll can ask for, in seconds.
+const LONGEST_PAUSE: u64 = 60;
+
+/// The peers that all objects are sent to now.
+static SENDING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Holds a peer in SENDING until its objects are sent.
+struct Sending(String);
+
+impl Sending {
+    /// Takes the place of `peer`. None: the objects are on their way to it already.
+    fn begin(peer: &str) -> Option<Sending> {
+        crate::lock(&SENDING).insert(peer.to_string()).then(|| Sending(peer.to_string()))
+    }
+}
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        crate::lock(&SENDING).remove(&self.0);
+    }
+}
 
 /// mosReqObj: the object, or a NACK.
 pub(super) fn send_one(request: &DeviceRequest) -> Reply {
@@ -29,13 +54,20 @@ pub(super) fn send_one(request: &DeviceRequest) -> Reply {
     }
 }
 
-/// mosReqAll: a mosAck now, and the objects after it.
+/// mosReqAll: a mosAck now, and the objects after it. One at a time for each peer.
+///
+/// Why: each request had its own thread and its own copy of all objects, and a long pause kept them for days.
 pub(super) fn send_all(request: &DeviceRequest) -> Reply {
-    let pause: u64 = request.body().text_of("pause").parse().unwrap_or(0);
+    let pause: u64 = request.body().text_of("pause").parse().unwrap_or(0).min(LONGEST_PAUSE);
+    let Some(sending) = Sending::begin(request.peer) else {
+        let why = "the objects are on their way already";
+        return (vec![answer(request.message, object_acknowledge("", "", false, why))], why.into());
+    };
     let objects = state().objects.clone();
     let peer = request.peer.to_string();
     // mosAck first; then mosListAll (pause 0), or each mosObj with the pause between
     std::thread::spawn(move || {
+        let _sending = sending;
         std::thread::sleep(std::time::Duration::from_millis(200));
         if pause == 0 {
             let mut list = Element::new("mosListAll");
@@ -45,7 +77,9 @@ pub(super) fn send_all(request: &DeviceRequest) -> Reply {
             let _ = send_to(&peer, list);
         } else {
             for object in objects {
-                let _ = send_to(&peer, object);
+                if send_to(&peer, object).is_err() {
+                    break;
+                }
                 std::thread::sleep(std::time::Duration::from_secs(pause));
             }
         }
@@ -165,6 +199,18 @@ const OBJECT_FIELDS: [(&str, &str); 16] = [
     ("description", ""),
 ];
 
+/// Refuses `object` when the Tap's objects would then be too many or too large. `existing` is the place of its former copy.
+///
+/// Why: a peer can ask the Tap to make objects without end, and each is kept and saved.
+fn check_room(objects: &[Element], object: &Element, existing: Option<usize>) -> Result<(), String> {
+    let former = existing.map_or(0, |index| held_bytes(&objects[index]));
+    let bytes = objects.iter().map(held_bytes).sum::<usize>() - former + held_bytes(object);
+    if existing.is_none() && objects.len() >= MOST_OBJECTS_OF_A_DEVICE || held_bytes(object) > former && bytes > MOST_BYTES_OF_A_DEVICE {
+        return Err("no room for more objects".into());
+    }
+    Ok(())
+}
+
 /// Makes (or, with `update`, changes) one of the Tap's objects from the fields given, and keeps it.
 pub fn create_object(fields: &Element, update: Option<&str>) -> Result<Element, String> {
     let mut current = state();
@@ -256,6 +302,7 @@ pub fn create_object(fields: &Element, update: Option<&str>) -> Result<Element, 
     for item in metadata {
         object.push(item);
     }
+    check_room(&current.objects, &object, existing)?;
     match existing {
         Some(index) => current.objects[index] = object.clone(),
         None => current.objects.push(object.clone()),
@@ -371,4 +418,21 @@ pub fn search(request: &Element) -> Element {
         list = list.with_attribute("username", user);
     }
     list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_objects_of_the_tap_have_a_limit() {
+        let object = |length: usize| Element::new("mosObj").with_text("description", &"x".repeat(length));
+        let many = vec![object(1); MOST_OBJECTS_OF_A_DEVICE];
+        assert!(check_room(&many[1..], &object(1), None).is_ok());
+        assert!(check_room(&many, &object(1), None).is_err());
+        assert!(check_room(&many, &object(2), Some(0)).is_ok(), "one that is kept can change");
+        let large = vec![object(MOST_BYTES_OF_A_DEVICE / 2); 2];
+        assert!(check_room(&large, &object(1), None).is_err());
+        assert!(check_room(&large, &object(1), Some(0)).is_ok(), "it can become smaller");
+    }
 }

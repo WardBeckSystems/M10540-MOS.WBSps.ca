@@ -35,7 +35,7 @@ pub struct ReceivedObjects {
 
 /// About the memory an element takes. Why not the length of its text: many tiny elements take far more memory than
 /// their text is long.
-fn held_bytes(element: &Element) -> usize {
+pub(crate) fn held_bytes(element: &Element) -> usize {
     let attributes: usize = element
         .attributes
         .iter()

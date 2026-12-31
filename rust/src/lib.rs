@@ -354,6 +354,11 @@ fn load() -> State {
 }
 
 impl State {
+    /// Gives the room of one of the Tap's own running orders beside its others.
+    pub(crate) fn room_of_own_order(&self, running_order_id: &str) -> running::Room {
+        running::room_beside(self.newsroom_orders.iter().filter(|(other, _)| *other != running_order_id).map(|(_, order)| order))
+    }
+
     /// Writes mos.json. Why: the peers, the objects and the running orders outlive a restart.
     pub fn save(&self) {
         let saved = json!({

@@ -3,12 +3,15 @@
 //! controlled and put on air, each answered with a roAck or a list.
 
 use super::{DeviceRequest, Reply};
-use crate::handle::{
-    answer, keep_at_most, running_order_acknowledge, MOST_ORDERS, MOST_STORY_BODIES,
-};
-use crate::running::RunningOrder;
+use crate::handle::{answer, running_order_acknowledge, MOST_ORDERS};
+use crate::running::{room_beside, Room, RunningOrder};
 use crate::xml::Element;
 use crate::{event, state};
+
+/// Gives the room of the order `key` beside the other orders of newsroom systems.
+fn room_of(current: &crate::State, key: &(String, String)) -> Room {
+    room_beside(current.device_orders.iter().filter(|(other, _)| *other != key).map(|(_, order)| order))
+}
 
 /// roCreate and roReplace: keeps the whole running order. roCreate of an order that is there already is refused.
 pub(super) fn create_or_replace(request: &DeviceRequest) -> Reply {
@@ -27,6 +30,7 @@ pub(super) fn create_or_replace(request: &DeviceRequest) -> Reply {
                 "{MOST_ORDERS} running orders are kept already: delete one first"
             ));
         }
+        order.check_room(room_of(&current, key))?;
         let did = format!("{} stories", order.stories.len());
         current.device_orders.insert(key.clone(), order);
         current.save();
@@ -87,6 +91,9 @@ pub(super) fn keep_listed(request: &DeviceRequest) -> Reply {
         {
             return format!("{MOST_ORDERS} running orders are kept already: not kept");
         }
+        if let Err(why) = order.check_room(room_of(&current, &request.key)) {
+            return why;
+        }
         current.device_orders.insert(request.key.clone(), order);
         current.save();
         "kept".to_string()
@@ -138,19 +145,11 @@ pub(super) fn control(request: &DeviceRequest) -> Reply {
 pub(super) fn keep_story_body(request: &DeviceRequest) -> Reply {
     let body = request.body();
     let mut current = state();
+    let room = room_of(&current, &request.key);
     let result = match current.device_orders.get_mut(&request.key) {
-        Some(order) => {
-            if keep_at_most(
-                &mut order.bodies,
-                body.text_of("storyID"),
-                body.clone(),
-                MOST_STORY_BODIES,
-            ) {
-                Ok(format!("story {} body", body.text_of("storyID")))
-            } else {
-                Err(format!("{MOST_STORY_BODIES} story bodies are kept already"))
-            }
-        }
+        Some(order) => order
+            .keep_body(body.text_of("storyID"), body.clone(), room)
+            .map(|_| format!("story {} body", body.text_of("storyID"))),
         None => Err(format!("no running order {}", request.running_order_id)),
     };
     drop(current);
@@ -178,8 +177,9 @@ pub(super) fn change(request: &DeviceRequest) -> Reply {
     let body = request.body();
     let kind = request.kind();
     let mut current = state();
+    let room = room_of(&current, &request.key);
     let result = match current.device_orders.get_mut(&request.key) {
-        Some(order) => match kind {
+        Some(order) => order.change_within(room, |order| match kind {
             "roMetadataReplace" => {
                 order.replace_metadata(body);
                 Ok("fields replaced".to_string())
@@ -191,7 +191,7 @@ pub(super) fn change(request: &DeviceRequest) -> Reply {
                 order.legacy_action(body).map(|_| "done".to_string())
             }
             _ => Err(format!("{kind}: not a message a MOS device takes")),
-        },
+        }),
         None if kind.starts_with("ro") => {
             Err(format!("no running order {}", request.running_order_id))
         }

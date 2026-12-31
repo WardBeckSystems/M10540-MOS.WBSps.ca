@@ -208,11 +208,12 @@ pub(super) fn change_own_order(
     as_message: impl FnOnce() -> Element,
 ) -> Result<(), String> {
     let mut current = state();
+    let room = current.room_of_own_order(running_order_id);
     let order = current
         .newsroom_orders
         .get_mut(running_order_id)
         .ok_or_else(|| format!("no running order {running_order_id}"))?;
-    change(order)?;
+    order.change_within(room, change)?;
     current.save();
     let peers = current
         .sent_to
@@ -318,8 +319,11 @@ fn story_action(body: &Element) -> Result<String, String> {
         _ => return Err(format!("unknown operation {operation}")),
     }
     let mut current = state();
+    let room = current.room_of_own_order(&running_order_id);
     if let Some(order) = current.newsroom_orders.get_mut(&running_order_id) {
-        order.bodies.insert(story_id.clone(), send.clone());
+        if let Err(why) = order.keep_body(story_id.clone(), send.clone(), room) {
+            return Ok(format!("{operation} story {story_id}, its body is not kept: {why}"));
+        }
     }
     Ok(format!("{operation} story {story_id}"))
 }
