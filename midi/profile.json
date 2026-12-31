@@ -33,7 +33,9 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State",
+        "X-State",
+        "X-ParameterList",
+        "X-Blocks",
         "X-Blocks"
       ],
       "parameters": [],
@@ -72,6 +74,12 @@
           "name": "M10540/objects",
           "label": "OBJECTS",
           "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "M10540/assets",
+          "label": "RECORDINGS IN RUNDOWNS",
+          "role": "control",
           "parameters": []
         },
         {
@@ -189,6 +197,21 @@
         {
           "source": "M10540/send",
           "destination": "M10540/monitor",
+          "control": false
+        },
+        {
+          "source": "M10540/handle",
+          "destination": "M10540/assets",
+          "control": true
+        },
+        {
+          "source": "M10540/assets",
+          "destination": "M10540/objects",
+          "control": false
+        },
+        {
+          "source": "M10540/orders",
+          "destination": "M10540/assets",
           "control": false
         }
       ]
