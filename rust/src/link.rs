@@ -413,7 +413,7 @@ fn run(
                     if let Some(queue) = &queue {
                         queue.set_status(|status| {
                             status.answered += 1;
-                            status.last_answer = wbs_common::now_f64();
+                            status.last_answer = wbs_common::now_seconds();
                         });
                     }
                     pending = None;
@@ -587,7 +587,7 @@ pub fn start() {
             local,
             move || TcpListener::bind((bind_ip, number)),
             move |listener| {
-                wbs_log::info("MOS", &format!("MOS {} on :{number}", port.name()));
+                wbs_log::information("MOS", &format!("MOS {} on :{number}", port.name()));
                 wbs_common::spawn_named(&format!("mos-listen-{}", port.name()), move || {
                     accept_tcp(listener, port)
                 });
@@ -604,7 +604,7 @@ pub fn start() {
         local,
         move || TcpListener::bind((bind_ip, number)),
         move |listener| {
-            wbs_log::info("MOS", &format!("MOS 4.0 WebSocket on :{number}"));
+            wbs_log::information("MOS", &format!("MOS 4.0 WebSocket on :{number}"));
             wbs_common::spawn_named("mos-listen-ws", move || accept_websocket(listener));
         },
     );
@@ -662,7 +662,7 @@ fn query_parameters(uri: &str) -> BTreeMap<String, String> {
             query
                 .split('&')
                 .filter_map(|pair| pair.split_once('='))
-                .map(|(key, value)| (key.to_string(), wbs_common::pct_decode(value)))
+                .map(|(key, value)| (key.to_string(), wbs_common::percent_decode(value)))
                 .collect()
         })
         .unwrap_or_default()

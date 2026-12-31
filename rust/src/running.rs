@@ -57,7 +57,7 @@ impl RunningOrder {
         let order = RunningOrder {
             head,
             stories,
-            changed: wbs_common::now_f64(),
+            changed: wbs_common::now_seconds(),
             ..Default::default()
         };
         if order.id().is_empty() {
@@ -107,7 +107,7 @@ impl RunningOrder {
         head.name = "ro".into();
         head.take_children("story");
         self.head = head;
-        self.changed = wbs_common::now_f64();
+        self.changed = wbs_common::now_seconds();
     }
 
     /// The order as roList (or as the body of roCreate / roReplace when `name` says so).
@@ -362,7 +362,7 @@ impl RunningOrder {
     }
 
     fn touched(&mut self) -> Result<(), String> {
-        self.changed = wbs_common::now_f64();
+        self.changed = wbs_common::now_seconds();
         Ok(())
     }
 
@@ -498,7 +498,7 @@ impl RunningOrder {
         };
         self.statuses
             .insert(key, (body.text_of("status"), body.text_of("time")));
-        self.changed = wbs_common::now_f64();
+        self.changed = wbs_common::now_seconds();
     }
 
     /// The order for the face: its fields, its stories with their items, the statuses and the bodies sent.

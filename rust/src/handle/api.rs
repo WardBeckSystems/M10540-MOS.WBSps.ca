@@ -47,7 +47,7 @@ pub fn request(ask: &Value) -> Result<i64, String> {
         "mosReqSearchableSchema" => Element::new("mosReqSearchableSchema").with_attribute("username", &field(ask, "username")),
         "mosReqObjList" => {
             let mut list = Element::new("mosReqObjList")
-                .with_text("queryID", &Some(field(ask, "queryID")).filter(|text| !text.is_empty()).unwrap_or_else(|| format!("{:.0}", wbs_common::now_f64() * 1000.0)))
+                .with_text("queryID", &Some(field(ask, "queryID")).filter(|text| !text.is_empty()).unwrap_or_else(|| format!("{:.0}", wbs_common::now_seconds() * 1000.0)))
                 .with_text("listReturnStart", &Some(field(ask, "start")).filter(|text| !text.is_empty()).unwrap_or_else(|| "1".into()))
                 .with_text("listReturnEnd", &Some(field(ask, "end")).filter(|text| !text.is_empty()).unwrap_or_else(|| "50".into()))
                 .with_text("generalSearch", &field(ask, "search"))

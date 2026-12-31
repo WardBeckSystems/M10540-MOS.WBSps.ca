@@ -2,7 +2,7 @@
 //! MOS (Media Object Server protocol) plugs in /api/mos (the face's), /api/mos/monitor (every message in and out)
 //! and /api/mos/timeline (the marks of the loudness timeline), and starts its listeners on :10540 … :10543.
 
-use wbs_plugin::reply::loads_obj;
+use wbs_plugin::reply::loads_object;
 use wbs_plugin::{json_reply, Plugin, RouteResult};
 
 struct Mos;
@@ -29,12 +29,12 @@ impl Plugin for Mos {
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         match path {
             "/api/mos" => Some(
-                loads_obj(body)
+                loads_object(body)
                     .and_then(|request| crate::post(&request))
                     .map(|answer| json_reply(&answer)),
             ),
             "/api/mos/monitor" => Some(
-                loads_obj(body)
+                loads_object(body)
                     .and_then(|request| crate::post_monitor(&request))
                     .map(|answer| json_reply(&answer)),
             ),

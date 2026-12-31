@@ -173,7 +173,7 @@ pub fn serve(mut stream: TcpStream, request_path: &str, allowed: bool) {
         return;
     }
     let name = request_path.trim_start_matches("/mos/media/");
-    let file = safe_name(&wbs_common::pct_decode(name))
+    let file = safe_name(&wbs_common::percent_decode(name))
         .filter(|safe| safe == name && !safe.ends_with(".partial"))
         .map(|safe| media_folder().join(safe));
     let opened = file.and_then(|path| {

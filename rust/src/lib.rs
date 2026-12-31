@@ -57,7 +57,7 @@ use running::RunningOrder;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use wbs_common::now_f64;
+use wbs_common::now_seconds;
 use xml::Element;
 
 /// The monitor keeps this many rows, and none older than five minutes (the analysers' rule).
@@ -338,7 +338,7 @@ fn load() -> State {
             .as_i64()
             .filter(|identifier| (1..=i64::from(i32::MAX)).contains(identifier))
             .unwrap_or(1),
-        started: now_f64(),
+        started: now_seconds(),
     }
 }
 
@@ -404,9 +404,9 @@ impl State {
 
 /// Notes an event: in the log and in the face's list.
 pub(crate) fn event(message: String) {
-    wbs_log::info("MOS", &message);
+    wbs_log::information("MOS", &message);
     let mut current = state();
-    current.events.push_back((now_f64(), message));
+    current.events.push_back((now_seconds(), message));
     while current.events.len() > EVENTS {
         current.events.pop_front();
     }
@@ -442,7 +442,7 @@ pub(crate) fn monitor_row(
         text.truncate(cut);
         text.push('…');
     }
-    let now = now_f64();
+    let now = now_seconds();
     let sequence = current.sequence;
     current.rows.push_back(Row {
         sequence,
@@ -496,7 +496,7 @@ fn timeline_mark(direction: &str, peer: &str, message: &Message, did: &str) -> O
         "roAck" => body.text_of("roStatus"),
         _ => String::new(),
     };
-    let at_milliseconds = (now_f64() * 1000.0).round() as u64;
+    let at_milliseconds = (now_seconds() * 1000.0).round() as u64;
     Some(
         json!({"at_ms": at_milliseconds, "dir": direction, "peer": peer, "kind": kind, "roID": body.text_of("roID"), "storyID": body.text_of("storyID"),
                 "itemID": body.text_of("itemID"), "text": text, "did": did, "refused": refused}),
@@ -517,7 +517,7 @@ pub fn timeline(query: &str) -> Value {
         .filter(|mark| mark["at_ms"].as_u64().unwrap_or(0) > since)
         .cloned()
         .collect();
-    json!({"now_ms": (now_f64() * 1000.0).round() as u64, "marks": marks})
+    json!({"now_ms": (now_seconds() * 1000.0).round() as u64, "marks": marks})
 }
 
 /// Starts the listeners and the senders of the saved peers. The plugin calls it once, when the Tap starts.
@@ -560,7 +560,7 @@ pub fn status(query: &str) -> Value {
         query
             .split('&')
             .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
-            .map(wbs_common::pct_decode)
+            .map(wbs_common::percent_decode)
     };
     let current = state();
     if let Some(order) = parameter("order") {
@@ -634,7 +634,7 @@ pub fn monitor(query: &str) -> Value {
     } else {
         rows
     };
-    json!({"rows": rows, "next": current.sequence, "paused": current.paused, "now": now_f64()})
+    json!({"rows": rows, "next": current.sequence, "paused": current.paused, "now": now_seconds()})
 }
 
 /// POST /api/mos/monitor

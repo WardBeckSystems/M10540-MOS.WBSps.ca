@@ -160,7 +160,7 @@ impl Message {
 
 /// Gives now in the specification's time format, in universal time: year-month-dayThours:minutes:seconds,dddZ.
 pub fn now_text() -> String {
-    time_text(wbs_common::now_f64())
+    time_text(wbs_common::now_seconds())
 }
 
 /// Gives a moment (seconds since 1970, universal time) in the specification's format.
