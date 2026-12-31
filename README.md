@@ -352,39 +352,7 @@ Each line is one message with its time, its direction, its kind, the peer and wh
 <!-- made:use -->
 Open the XTM at [#discovery](https://xtm.wbsps.ca/#discovery). The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) must run on the same computer.
 
-**M10540 MOS Link**
-
-1. TYPE the MOS ID and NCS ID.
-2. PUSH KEEP IDS.
-3. TYPE HOST and ITS ID of a peer.
-4. PICK what IT IS.
-5. PUSH ADD.
-6. WATCH it under PEERS.
-
-**M10540 MOS Running Orders**
-
-1. TYPE a NEW ORDER ID.
-2. PUSH MAKE.
-3. PICK a MOS device in TO.
-4. PUSH SEND.
-5. PICK an item.
-6. PUSH PLAY.
-7. WATCH its status beside it.
-
-**M10540 MOS Objects**
-
-1. TYPE a SLUG.
-2. PUSH MAKE.
-3. PICK a MOS device in ASK.
-4. PUSH ALL.
-5. WATCH FROM MOS DEVICES fill.
-
-**M10540 MOS Monitor**
-
-1. PICK a line.
-2. WATCH its whole message below.
-3. PUSH PAUSE.
-4. WATCH the lines stop.
+The steps of each job are in the [Manual](#manual).
 <!-- /made:use -->
 
 ## Ins and outs
