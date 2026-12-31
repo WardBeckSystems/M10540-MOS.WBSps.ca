@@ -126,6 +126,15 @@ pub fn safe_name(name: &str) -> Option<String> {
     (!cleaned.is_empty() && cleaned.len() <= 200).then_some(cleaned)
 }
 
+/// Gives the name of the copy of an item's file: the family with the file's own name, or with the object's ID when that is
+/// too long. None when neither is a safe name.
+///
+/// Why: all three texts come from the newsroom. A name that is not cleaned could be a place outside the media folder.
+fn name_of_copy(family: &str, path: &str, object_id: &str) -> Option<String> {
+    safe_name(&format!("{family}_{}", file_name_of(path)))
+        .or_else(|| safe_name(&format!("{family}_{object_id}")))
+}
+
 /// Gives (family, machine) of a fully qualified MOS ID, or None when the ID is not one.
 pub fn fully_qualified(identifier: &str) -> Option<(String, String)> {
     let parts: Vec<&str> = identifier.split('.').collect();
@@ -357,9 +366,12 @@ fn copy(key: &str, item: &Element, path: &str, sender: &str) {
     let family = fully_qualified(&mos_id)
         .map(|(family, machine)| format!("{family}-{machine}"))
         .unwrap_or_else(|| mos_id.replace('.', "-"));
-    let name = safe_name(&format!("{family}_{}", file_name_of(path)))
-        .unwrap_or_else(|| format!("{family}_{}", item.text_of("objID")));
-    let result = fetch_into(path, sender, &media_folder().join(&name));
+    let name = name_of_copy(&family, path, &item.text_of("objID"));
+    let result = match &name {
+        Some(name) => fetch_into(path, sender, &media_folder().join(name)),
+        None => Err("the name of the file is too long".into()),
+    };
+    let name = name.unwrap_or_default();
     let finished = match result {
         Ok(size) => {
             let fields = Element::new("mosObj")
@@ -409,6 +421,16 @@ fn copy(key: &str, item: &Element, path: &str, sender: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A copy has a name inside the media folder, also when the file's own name is too long.
+    #[test]
+    fn a_copy_stays_in_the_media_folder() {
+        assert_eq!(name_of_copy("aveed-server2", "http://h/clip.mxf", "M1"), Some("aveed-server2_clip.mxf".into()));
+        let long = format!("http://h/{}.mxf", "a".repeat(300));
+        assert_eq!(name_of_copy("aveed-server2", &long, "M1"), Some("aveed-server2_M1".into()));
+        assert_eq!(name_of_copy("/srv/other/x", &long, "/../y"), Some("_srv_other_x__.._y".into()));
+        assert_eq!(name_of_copy("aveed-server2", &long, &"b".repeat(300)), None);
+    }
 
     #[test]
     fn knows_a_fully_qualified_mos_id() {
