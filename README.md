@@ -74,6 +74,8 @@ Redirection (profile 6):
 - An item of a running order can name an object that another machine holds, with an `http://` `<objPath>`.
 - The Tap copies the file only from the machine that sent the running order. It does not take local paths.
 - The copy goes into the media folder. The Tap keeps it as one of its own objects.
+- A copy never replaces a file. When another file has its name, the copy becomes `<name>-2`. When a file in the folder
+  has the same bytes already (a copy after a restart), that file is used.
 - Limits: 4 GiB for each file, 4 copies at a time, 256 copies kept.
 - The media folder has a quota: 16 GiB (`WBS_MOS_MEDIA_QUOTA`). All files in the folder count. The Tap refuses a
   copy that does not fit and removes the part that it wrote. The Tap does not delete files: to make room, delete
@@ -283,7 +285,7 @@ Crate [`wbs-mos`](https://github.com/WardBeckSystems/M10540-MOS.WBSps.ca/tree/ma
 | `fn media_base() -> String` (`transfer`) | The address the other machines fetch the Tap's files from (WBS_MOS_MEDIA_BASE, else http://&lt;host>.local:&lt;WebSocket port>/mos/media/). |
 | `fn own_paths(file: &str) -> Element` (`transfer`) | The `<objPaths>` of one of the Tap's files. |
 | `fn serve(mut stream: TcpStream, request_path: &str, allowed: bool)` (`transfer`) | Answers a plain HTTP GET of a media file on the WebSocket port (the request line already read). |
-| `fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<u64, String>` (`transfer`) | Copies a file of `<objPath>` into `destination`: http:// only, and only from `sender` (the address of the peer that sent the running order), streamed to the … |
+| `fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<(u64, PathBuf), String>` (`transfer`) | Copies a file of `<objPath>` into `destination`: http:// only, and only from `sender` (the address of the peer that sent the running order), streamed to the … |
 | `fn follow(items: Vec<Element>, sender: &str)` (`transfer`) | Copies each item of a running order whose object another machine holds (once each). |
 | `const MESSAGE_LIMIT: usize = 8 * 1024 * 1024` (`wire`) | The longest message read, in characters. |
 | `enum Encoding` (`wire`) | A connection's text encoding. |

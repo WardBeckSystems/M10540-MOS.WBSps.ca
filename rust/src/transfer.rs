@@ -11,15 +11,18 @@
 //! - An item that comes in a running order with another machine's mosID and an http:// `<objPath>` on the machine
 //!   that sent the order is fetched into the media folder, once, and kept as one of the Tap's objects (same objID, its objPaths now
 //!   the Tap's own copy); each newsroom system is told (mosObj). Its state shows in GET /api/mos (`transfers`).
+//! - A copy never replaces another one: when other bytes have its name already, it becomes `<name>-2` (`place`). The same
+//!   object copied again after a restart gets the file that is there, when it is still the same.
 //! - A file is never held whole in memory: it is streamed to the disk and from the disk. The media folder has a quota
 //!   (WBS_MOS_MEDIA_QUOTA, bytes; else 16 GiB); a copy that would pass it is refused and its partial file removed.
 
 use crate::xml::Element;
 use crate::{event, state};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -68,12 +71,73 @@ fn folder_bytes(folder: &Path) -> std::io::Result<u64> {
     Ok(total)
 }
 
-/// The name of a copy while it arrives: the whole name of `destination`, then `.partial`. Why: with the extension
-/// replaced, `clip.mov` and `clip.mp4` copied together wrote into one file.
+/// The most copies with one name.
+const MOST_NAMES: usize = 1000;
+
+/// The name of a copy while it arrives: the whole name of `destination`, a number, then `.partial`. Why: with the extension
+/// replaced, `clip.mov` and `clip.mp4` copied together wrote into one file. Why the number: so did two objects whose files
+/// have one name.
 fn partial_path(destination: &Path) -> std::path::PathBuf {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
     let mut name = destination.as_os_str().to_owned();
-    name.push(".partial");
+    name.push(format!(".{}.partial", COUNT.fetch_add(1, Ordering::Relaxed)));
     name.into()
+}
+
+/// Tells whether two files have the same bytes.
+fn same_bytes(first: &Path, second: &Path) -> std::io::Result<bool> {
+    let (first, second) = (std::fs::File::open(first)?, std::fs::File::open(second)?);
+    if first.metadata()?.len() != second.metadata()?.len() {
+        return Ok(false);
+    }
+    let mut first = BufReader::with_capacity(COPY_CHUNK as usize, first);
+    let mut second = BufReader::with_capacity(COPY_CHUNK as usize, second);
+    loop {
+        let (left, right) = (first.fill_buf()?, second.fill_buf()?);
+        let count = left.len().min(right.len());
+        if count == 0 {
+            return Ok(left.len() == right.len());
+        }
+        if left[..count] != right[..count] {
+            return Ok(false);
+        }
+        first.consume(count);
+        second.consume(count);
+    }
+}
+
+/// Gives the finished copy `partial` the name `destination`, or `<name>-2`, `<name>-3` … when other bytes have it. When a
+/// file has the same bytes, that file stays and the copy goes. Gives the path of the file.
+///
+/// Why (WardBeckSystems/WBSps.ca-Site-building-tools#144): two files of one name from different folders of one machine
+/// replaced each other, and a copy after a restart replaced the first one.
+fn place(partial: &Path, destination: &Path) -> std::io::Result<PathBuf> {
+    // one at a time, so that two copies cannot take one name on a disk without hard links
+    static PLACING: Mutex<()> = Mutex::new(());
+    let _placing = crate::lock(&PLACING);
+    let stem = destination.file_stem().unwrap_or_default().to_string_lossy();
+    let ending = destination
+        .extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()))
+        .unwrap_or_default();
+    let mut candidate = destination.to_path_buf();
+    for number in 2..=MOST_NAMES {
+        if candidate.symlink_metadata().is_err() {
+            // the link refuses a name that is taken; a disk without links gets the rename
+            if std::fs::hard_link(partial, &candidate).is_ok() {
+                std::fs::remove_file(partial)?;
+            } else {
+                std::fs::rename(partial, &candidate)?;
+            }
+            return Ok(candidate);
+        }
+        if same_bytes(partial, &candidate).unwrap_or(false) {
+            std::fs::remove_file(partial)?;
+            return Ok(candidate);
+        }
+        candidate = destination.with_file_name(format!("{stem}-{number}{ending}"));
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 /// Streams `source` into the file `partial` a chunk at a time, refused past `largest` bytes for this file or when
@@ -202,13 +266,13 @@ pub fn serve(mut stream: TcpStream, request_path: &str, allowed: bool) {
 
 /// Copies a file of `<objPath>` into `destination`: http:// only, and only from `sender` (the address of the peer that
 /// sent the running order), streamed to the disk and refused past LARGEST_FILE or the media folder's quota. Gives the
-/// byte count.
+/// byte count and the path of the file, which is not `destination` when other bytes have that name (`place`).
 ///
 /// Why (business case audit 2026-12-20, security F1 and F3): a local path or file:// let any peer copy any file the
 /// user can read and then download it from the media folder, and any http:// address let a peer make the Tap fetch
 /// another machine's or its own pages (server-side request forgery). The parent MOS (Media Object Server protocol)
 /// device of profile 6 is the one that sent the item, so the copy comes from that machine and no other.
-pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<u64, String> {
+pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<(u64, PathBuf), String> {
     let Some(rest) = path.strip_prefix("http://") else {
         return Err(format!(
             "{path}: only http:// from the sending machine is copied"
@@ -278,17 +342,14 @@ pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Re
         return Err(format!("{path}: HTTP {status}"));
     }
     let partial = partial_path(destination);
-    let copied = store(&mut stream, &partial, LARGEST_FILE, media_quota())
-        .map_err(|why| format!("{path}: {why}"));
-    match copied {
-        Ok(count) => std::fs::rename(&partial, destination)
-            .map(|_| count)
-            .map_err(|rename_error| rename_error.to_string()),
-        Err(why) => {
-            let _ = std::fs::remove_file(&partial);
-            Err(why)
-        }
-    }
+    let placed = store(&mut stream, &partial, LARGEST_FILE, media_quota()).and_then(|count| {
+        let placed = place(&partial, destination).map_err(|place_error| place_error.to_string())?;
+        Ok((count, placed))
+    });
+    placed.map_err(|why| {
+        let _ = std::fs::remove_file(&partial);
+        format!("{path}: {why}")
+    })
 }
 
 /// The file name of a path: what follows its last '/' or '\' (MOS 2.8.5: "the full filename, including the asset's
@@ -361,7 +422,11 @@ fn copy(key: &str, item: &Element, path: &str, sender: &str) {
         .unwrap_or_else(|| format!("{family}_{}", item.text_of("objID")));
     let result = fetch_into(path, sender, &media_folder().join(&name));
     let finished = match result {
-        Ok(size) => {
+        Ok((size, placed)) => {
+            let name = placed
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or(name);
             let fields = Element::new("mosObj")
                 .with_text("objID", &item.text_of("objID"))
                 .with_text(
@@ -431,7 +496,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let kept = vec![7u8; 3 * COPY_CHUNK as usize];
         let size = kept.len() as u64;
-        assert_ne!(partial_path(&folder.join("clip.mov")), partial_path(&folder.join("clip.mp4")));
+        assert_ne!(partial_path(&folder.join("clip.mov")), partial_path(&folder.join("clip.mov")));
         let first = folder.join("first.partial");
         assert_eq!(store(&mut kept.as_slice(), &first, size, size), Ok(size));
         assert_eq!(std::fs::read(&first).unwrap(), kept);
@@ -448,6 +513,32 @@ mod tests {
         assert!(store(&mut kept.as_slice(), &second, size - 1, 4 * size)
             .unwrap_err()
             .contains("larger"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Two objects whose files have one name, and the same objects again after a restart (tools #144).
+    #[test]
+    fn a_copy_never_replaces_another() {
+        let folder = std::env::temp_dir().join(format!("wbs-mos-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let destination = folder.join("quantum-server_clip.wav");
+        let arrive = |bytes: &[u8]| {
+            let partial = partial_path(&destination);
+            std::fs::write(&partial, bytes).unwrap();
+            let placed = place(&partial, &destination).unwrap();
+            assert_eq!(std::fs::read(&placed).unwrap(), bytes);
+            placed.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        assert_eq!(arrive(b"monday"), "quantum-server_clip.wav");
+        assert_eq!(arrive(b"friday"), "quantum-server_clip-2.wav");
+        // after a restart, in the other order: each finds its own file, and nothing is added
+        assert_eq!(arrive(b"friday"), "quantum-server_clip-2.wav");
+        assert_eq!(arrive(b"monday"), "quantum-server_clip.wav");
+        // the other machine changed its file: the first copy stays
+        assert_eq!(arrive(b"sunday, longer"), "quantum-server_clip-3.wav");
+        assert_eq!(std::fs::read(&destination).unwrap(), b"monday");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
