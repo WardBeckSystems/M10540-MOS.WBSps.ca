@@ -22,7 +22,7 @@ mod newsroom;
 
 pub use api::{make_object, make_order, port_for, remove_object, request, send_control, send_order, send_raw, send_status};
 pub use device::{create_object, search};
-pub(crate) use device::tell_newsroom_peers;
+pub(crate) use device::{delete_object, tell_newsroom_peers};
 
 use crate::message::{now_text, Message, Port};
 use crate::xml::Element;
@@ -30,10 +30,14 @@ use crate::{event, link, state, Peer, Role};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-/// The profiles the Tap does (MOS 4.0: 0 basic, 1 objects, 2 running orders, 3 object search and creation, 4 story
-/// bodies, 5 item control, 7 story editing by the MOS). Not 6 (redirection): an item keeps the mosID of its device,
-/// but the Tap does not pass it on to that device.
-pub const PROFILES: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
+/// The profiles that the Tap announces (MOS 4.0: 0 basic, 1 objects, 2 running orders, 3 object search and creation, 4 story
+/// bodies, 5 item control, 7 story editing by the MOS).
+///
+/// Not 6 (redirection), although transfer.rs copies some objects. MOS 4.0, 2.7 asks "at a minimum, automated transfer of
+/// objects between machines of the same family". The Tap copies only from the machine that sent the running order, and that
+/// is the newsroom system: an object on another Tap is refused. The recordings of the Tap have no `<objPaths>`, and a
+/// profile 6 machine has a fully qualified identifier, which the Tap's ncsID is not and its mosID need not be.
+pub const PROFILES: [u8; 7] = [0, 1, 2, 3, 4, 5, 7];
 /// The most peers kept that called in by themselves, and the most running orders kept from newsroom systems. Why:
 /// a caller must not grow the saved state without limit (business case audit 2026-12-20, security F4).
 const MOST_FOUND_PEERS: usize = 64;

@@ -6,8 +6,7 @@
 mod objects;
 mod running_orders;
 
-pub(super) use objects::delete_object;
-pub(crate) use objects::tell_newsroom_peers;
+pub(crate) use objects::{delete_object, tell_newsroom_peers};
 pub use objects::{create_object, search};
 
 use super::{answer, common, running_order_acknowledge};

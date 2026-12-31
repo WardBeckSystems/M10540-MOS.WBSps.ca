@@ -23,7 +23,7 @@
 //! ends), message.rs (the envelope, the kinds and their ports, the times), running.rs (a running order and its
 //! changes), handle/ (what each message does and what answers it: as a MOS device, as an NCS, and for the API),
 //! received.rs (the objects devices told of, within limits), link.rs (the sockets: the listeners and one sender per
-//! peer and port), plugin.rs (the Tap host).
+//! peer and port), assets/ (the recordings of the Tap as objects, and their lines), plugin.rs (the Tap host).
 //!
 //! API (Application Programming Interface):
 //!   GET  /api/mos                     {settings, serving, peers, device: {orders, objects}, ncs: {orders, objects, machines, found}, events, counts}
@@ -36,10 +36,12 @@
 //!                                     | {"remove_peer": name} | {"send": {peer, xml}} | {"request": {peer, kind, …}}
 //!                                     | {"order": {…, "peer": name}} | {"order_send": {roID, peer, kind}} | {"control": {peer, roID, storyID, itemID, command}}
 //!                                     | {"object": {…}} | {"remove_object": objID} | {"status": {ncs, roID, storyID, itemID, status}}
+//!   GET, POST /api/mos/assets         the recordings and clips of the Tap in the rundowns: assets/mod.rs
 //!   POST /api/mos/monitor             {"pause": `bool`} | {"clear": true}
 //!
 //! The settings, the peers, the Tap's objects and all running orders are kept in mos.json beside the log.
 
+pub mod assets;
 mod body;
 pub mod handle;
 pub mod link;
@@ -226,6 +228,9 @@ pub(crate) struct State {
     pub device_orders: BTreeMap<(String, String), RunningOrder>,
     /// The Tap's own objects (as a MOS device), each a <mosObj>.
     pub objects: Vec<Element>,
+    /// What the objects stand for that are recordings or clips of the Tap, by objID (assets/), and the player their lines use.
+    pub offers: BTreeMap<String, assets::Offer>,
+    pub cue_player: Option<u64>,
     /// The Tap's own running orders (as an NCS), by roID, and the peers each was sent to.
     pub newsroom_orders: BTreeMap<String, RunningOrder>,
     pub sent_to: BTreeMap<String, Vec<String>>,
@@ -322,6 +327,11 @@ fn load() -> State {
         settings,
         device_orders,
         objects: elements("objects"),
+        offers: saved["offers"]
+            .as_object()
+            .map(|offers| offers.iter().filter_map(|(identifier, offer)| Some((identifier.clone(), assets::Offer::from_json(offer)?))).collect())
+            .unwrap_or_default(),
+        cue_player: saved["cue_player"].as_u64(),
         newsroom_orders,
         sent_to: serde_json::from_value(saved["sent_to"].clone()).unwrap_or_default(),
         received_objects: ReceivedObjects::default(),
@@ -351,6 +361,8 @@ impl State {
             "ncs_id": self.settings.newsroom_id,
             "peers": self.settings.peers.iter().filter(|peer| !peer.found).map(Peer::to_json).collect::<Vec<_>>(),
             "objects": self.objects.iter().map(Element::to_xml).collect::<Vec<_>>(),
+            "offers": self.offers.iter().map(|(identifier, offer)| (identifier.clone(), offer.to_json())).collect::<Map<String, Value>>(),
+            "cue_player": self.cue_player,
             "device_orders": self.device_orders.iter().map(|((newsroom, _), order)| json!({"ncs": newsroom, "xml": order.to_message("roList").to_xml()})).collect::<Vec<_>>(),
             "ncs_orders": self.newsroom_orders.values().map(|order| order.to_message("roList").to_xml()).collect::<Vec<_>>(),
             "sent_to": self.sent_to,

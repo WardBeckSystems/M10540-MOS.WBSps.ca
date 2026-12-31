@@ -105,7 +105,8 @@ pub(super) fn count_listed(request: &DeviceRequest) -> Reply {
     )
 }
 
-/// roCtrl and roItemCue: the command on the timeline, when the order is there.
+/// roCtrl and roItemCue: the command on the timeline, when the order is there. For a line with a recording of the Tap it is held
+/// until a person confirms it (assets/).
 pub(super) fn control(request: &DeviceRequest) -> Reply {
     let body = request.body();
     let running_order_id = &request.running_order_id;
@@ -123,7 +124,10 @@ pub(super) fn control(request: &DeviceRequest) -> Reply {
     if exists {
         event(format!("{what} {running_order_id} {place}"));
     }
-    request.running_order_answer(if exists {
+    let asked = exists.then(|| crate::assets::asked(&request.key, body)).flatten();
+    request.running_order_answer(if let Some(asked) = asked {
+        asked
+    } else if exists {
         Ok(format!("{what} {place}"))
     } else {
         Err(format!("no running order {running_order_id}"))

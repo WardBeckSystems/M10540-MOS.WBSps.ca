@@ -17,7 +17,8 @@
     "rust/src/received.rs",
     "rust/src/transfer.rs",
     "rust/src/xml.rs",
-    "rust/src/plugin.rs"
+    "rust/src/plugin.rs",
+    "rust/src/assets/mod.rs"
    ],
    "blocks": [
     {
@@ -57,10 +58,16 @@
      "does": "Own mosObj objects, and device objects: 4096 and 16 MiB per device, 16 384 and 64 MiB in all"
     },
     {
+     "id": "assets",
+     "label": "RECORDINGS IN RUNDOWNS",
+     "role": "control",
+     "does": "Offers finished recordings and clips as objects; holds what a newsroom asks of their lines (8, 5 minutes) until a person confirms; cues and plays with the player of recordings"
+    },
+    {
      "id": "media",
      "label": "MEDIA COPY",
      "role": "processor",
-     "does": "Profile 6: fetches item files, 4 GiB per file, 16 GiB quota, 4 at once; served at GET /mos/media/"
+     "does": "Fetches item files, 4 GiB per file, 16 GiB quota, 4 at once; served at GET /mos/media/"
     },
     {
      "id": "api",
@@ -157,6 +164,19 @@
     [
      "send",
      "monitor"
+    ],
+    [
+     "handle",
+     "assets",
+     "control"
+    ],
+    [
+     "assets",
+     "objects"
+    ],
+    [
+     "orders",
+     "assets"
     ]
    ]
   }

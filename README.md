@@ -15,6 +15,7 @@ flowchart LR
     M10540__handle["MESSAGE HANDLER"]
     M10540__orders[("RUNNING ORDERS")]
     M10540__objects[("OBJECTS")]
+    M10540__assets[["RECORDINGS IN RUNDOWNS"]]
     M10540__media["MEDIA COPY"]
     M10540__api[["API /api/mos"]]
     M10540__queues[("SEND QUEUES")]
@@ -37,6 +38,9 @@ flowchart LR
     M10540__send --> M10540__decode
     M10540__handle --> M10540__monitor
     M10540__send --> M10540__monitor
+    M10540__handle -.-> M10540__assets
+    M10540__assets --> M10540__objects
+    M10540__orders --> M10540__assets
 ```
 
 <!-- /made:blocks -->
@@ -56,7 +60,7 @@ send it their running orders, play them and ask for its objects. And it is a new
 (character generators, video servers, prompters): it sends them its own running orders, cues and plays their items, and
 asks for their objects. In the XTM: NMOS → MOS. The number is the lower MOS port.
 
-Profiles 0 to 7, from the MOS 4.0 and 2.8.5 documents (no code of another MOS library is used):
+Profiles 0 to 5 and 7, from the MOS 4.0 and 2.8.5 documents (no code of another MOS library is used):
 
 | Profile | Messages |
 |---|---|
@@ -66,10 +70,15 @@ Profiles 0 to 7, from the MOS 4.0 and 2.8.5 documents (no code of another MOS li
 | 3 search and creation | mosObjCreate, mosReqObjAction (NEW, UPDATE, DELETE), mosItemReplace, mosReqSearchableSchema, mosListSearchableSchema, mosReqObjList (general search and simple searchField paths), mosObjList |
 | 4 story bodies | roStorySend |
 | 5 item control | roCtrl (READY, EXECUTE, PAUSE, STOP, SIGNAL at the order, story or item), roItemCue |
-| 6 redirection | fully qualified MOS IDs (`wbs.<machine>.mos`); copies of other machines' objects (see "Redirection") |
+| 6 redirection | not announced (`NO` in listMachInfo). Copies of some objects work: see "Redirection" |
 | 7 story editing by the MOS | roReqStoryAction (NEW, UPDATE, DELETE, MOVE), passed on to every device the order went to |
 
-Redirection (profile 6):
+Recordings of the Tap in a rundown: see "A recording in a rundown" below.
+
+Redirection (a part of profile 6). The Tap does not announce profile 6. MOS 4.0, 2.7 asks for "automated transfer of objects
+between machines of the same family". The Tap copies only from the machine that sent the running order, which is the newsroom
+system: an item that names an object on another Tap is not copied. The recordings of the Tap have no `<objPaths>` either.
+What works:
 
 - An item of a running order can name an object that another machine holds, with an `http://` `<objPath>`.
 - The Tap copies the file only from the machine that sent the running order. It does not take local paths.
@@ -168,6 +177,8 @@ GET  /api/mos                     settings, ports, peers with their links, runni
 GET  /api/mos?order=<roID>[&ncs=<ncsID>]   one running order whole
 GET  /api/mos/monitor?since=n     every message in and out, five minutes
 GET  /api/mos/timeline?since=ms   the marks of the loudness timeline
+GET  /api/mos/assets              the recordings and clips that are offered, the lines that have them, and what waits for a person
+POST /api/mos/assets              {"action": "publish" | "withdraw" | "player" | "cue" | "play" | "pause" | "stop" | "confirm" | "refuse", …}
 POST /api/mos                     {"settings"} | {"peer"} | {"remove_peer"} | {"send": {peer, xml}} | {"request": {peer, kind, …}}
                                   | {"order"} | {"order_send"} | {"control"} | {"object"} | {"remove_object"} | {"status"}
 POST /api/mos/monitor             {"pause": true|false} | {"clear": true}
@@ -188,6 +199,36 @@ The `POST /api/mos` bodies. Send one key in each body; `settings`, `peer` and `r
 | `{"object"}` | `objID`, `slug`, `type`, `tb`, `dur`, `group`, `abstract`, `description`, `air`, `file` (or `xml`) |
 | `{"remove_object"}` | the `objID` |
 | `{"status"}` | `ncs`, `roID`, `storyID`, `itemID`, `objID`, `channel`, `status` (default `PLAY`) |
+
+### A recording in a rundown
+
+A finished recording or a virtual clip becomes a MOS object. A reporter puts the object on a line of the rundown, and a
+person at the Tap cues and plays that line. The code is in [rust/src/assets](rust/src/assets/mod.rs), which has every field.
+
+- The `objID` is the UUID (Universally Unique Identifier) of the recording or the clip, so it stays after a restart.
+- The title, the length and the sample rate come from the asset catalogue of the Tap. The name of a clip comes from its record.
+  No path goes out, and no name of a person that the catalogue holds back.
+- A recording with no main title, no length or no checksum (it is not finished) is refused with the reason.
+- When the title in the catalogue changes, publish again: the newsroom systems get the new one.
+- A newsroom system cannot change or delete such an object.
+- The line can play a part: `itemEdStart` and `itemEdDur`, in samples of the object.
+
+| `POST /api/mos/assets` | Does |
+|---|---|
+| `{"action": "publish", "uuid"}` or `{"action": "publish", "clip", "clips"?}` | Offers the recording, or the clip by its record (`clips`: the records of the clips in it) |
+| `{"action": "withdraw", "uuid"}` | Takes the offer back (`DELETED`). The recording stays |
+| `{"action": "player", "player": 1}` | The player of recordings that the lines use. `null` (the default): none, and a cue is refused |
+| `{"action": "cue", "ncs"?, "roID", "storyID", "itemID"}` | Loads the line. Without `ncs`: a running order of the Tap |
+| `{"action": "play", …, "arm": true}` | Plays the line; `pause` and `stop` have the same fields |
+| `{"action": "confirm", "identifier", "arm"?}`, `{"action": "refuse", "identifier"}` | Decides about a request that is held |
+
+**Nothing from outside goes on air by itself.** `roItemCue` and `roCtrl` (READY, EXECUTE, PAUSE, STOP) for such a line are held
+until a person confirms them: at most 8 at one time, for 5 minutes. All but a cue need `"arm": true`. `roItemCue` is a
+notification and is answered `OK`. A held `roCtrl` is answered `held: a person at the Tap confirms EXECUTE`, because it was not
+carried out. When the line is ready, plays or stops, the newsroom system gets `roElementStat` (READY, PLAY, STOP).
+
+The player is `/api/recording-player` of the Audio Tap ([rust/src/assets/player.rs](rust/src/assets/player.rs)). Without it, a cue
+is refused with the reason. The tests use a stand-in for the newsroom system; no real one was tried.
 
 Settings in the environment of the Tap:
 
@@ -216,7 +257,7 @@ Crate [`wbs-mos`](https://github.com/WardBeckSystems/M10540-MOS.WBSps.ca/tree/ma
 
 | Public item | What it does |
 |---|---|
-| `const PROFILES: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7]` (`handle`) | The profiles the Tap does (MOS 4.0: 0 basic, 1 objects, 2 running orders, 3 object search and creation, 4 story bodies, 5 item control, 7 story editing by the MOS). |
+| `const PROFILES: [u8; 7] = [0, 1, 2, 3, 4, 5, 7]` (`handle`) | The profiles that the Tap announces (MOS 4.0: 0 basic, 1 objects, 2 running orders, 3 object search and creation, 4 story bodies, 5 item control, 7 story editing by the MOS). |
 | `struct Origin` (`handle`) | Where a message came from: the socket and the port, and the address of the other end. |
 | `fn side_of(message: &Message) -> (Role, String)` (`handle`) | Which of its two machines the Tap is for this message, and the ID of the other end. |
 | `fn peer_name(role: Role, identifier: &str, address: &str) -> String` (`handle`) | Gives the name of the peer with this role and ID, and makes a found peer (at the address it called from) when there is none. |

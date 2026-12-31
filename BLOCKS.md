@@ -4,7 +4,7 @@ Written from `blocks.json` by `tools/block_diagrams.py`; do not edit by hand. So
 
 ## M10540 MOS Link, Running Orders, Objects and Monitor
 
-Read from: [rust/src/lib.rs](rust/src/lib.rs), [rust/src/link.rs](rust/src/link.rs), [rust/src/wire.rs](rust/src/wire.rs), [rust/src/message.rs](rust/src/message.rs), [rust/src/handle/mod.rs](rust/src/handle/mod.rs), [rust/src/handle/api.rs](rust/src/handle/api.rs), [rust/src/handle/device.rs](rust/src/handle/device.rs), [rust/src/handle/newsroom.rs](rust/src/handle/newsroom.rs), [rust/src/received.rs](rust/src/received.rs), [rust/src/transfer.rs](rust/src/transfer.rs), [rust/src/xml.rs](rust/src/xml.rs), [rust/src/plugin.rs](rust/src/plugin.rs)
+Read from: [rust/src/lib.rs](rust/src/lib.rs), [rust/src/link.rs](rust/src/link.rs), [rust/src/wire.rs](rust/src/wire.rs), [rust/src/message.rs](rust/src/message.rs), [rust/src/handle/mod.rs](rust/src/handle/mod.rs), [rust/src/handle/api.rs](rust/src/handle/api.rs), [rust/src/handle/device.rs](rust/src/handle/device.rs), [rust/src/handle/newsroom.rs](rust/src/handle/newsroom.rs), [rust/src/received.rs](rust/src/received.rs), [rust/src/transfer.rs](rust/src/transfer.rs), [rust/src/xml.rs](rust/src/xml.rs), [rust/src/plugin.rs](rust/src/plugin.rs), [rust/src/assets/mod.rs](rust/src/assets/mod.rs)
 
 ```mermaid
 flowchart LR
@@ -14,6 +14,7 @@ flowchart LR
     M10540__handle["MESSAGE HANDLER"]
     M10540__orders[("RUNNING ORDERS")]
     M10540__objects[("OBJECTS")]
+    M10540__assets[["RECORDINGS IN RUNDOWNS"]]
     M10540__media["MEDIA COPY"]
     M10540__api[["API /api/mos"]]
     M10540__queues[("SEND QUEUES")]
@@ -36,6 +37,9 @@ flowchart LR
     M10540__send --> M10540__decode
     M10540__handle --> M10540__monitor
     M10540__send --> M10540__monitor
+    M10540__handle -.-> M10540__assets
+    M10540__assets --> M10540__objects
+    M10540__orders --> M10540__assets
 ```
 
 | Block | Role | What it does | Parameters |
@@ -46,7 +50,8 @@ flowchart LR
 | MESSAGE HANDLER | processor | As MOS device or as NCS by message kind and IDs; a repeated messageID gets the first of 128 kept answers | – |
 | RUNNING ORDERS | store | From NCSs (at most 256) and the Tap's own; stories, items, statuses; saved in mos.json | – |
 | OBJECTS | store | Own mosObj objects, and device objects: 4096 and 16 MiB per device, 16 384 and 64 MiB in all | – |
-| MEDIA COPY | processor | Profile 6: fetches item files, 4 GiB per file, 16 GiB quota, 4 at once; served at GET /mos/media/ | – |
+| RECORDINGS IN RUNDOWNS | control | Offers finished recordings and clips as objects; holds what a newsroom asks of their lines (8, 5 minutes) until a person confirms; cues and plays with the player of recordings | – |
+| MEDIA COPY | processor | Fetches item files, 4 GiB per file, 16 GiB quota, 4 at once; served at GET /mos/media/ | – |
 | API /api/mos | control | POST settings, peers, orders, control, status, objects and requests; GET status and one order | – |
 | SEND QUEUES | store | One per peer and port, at most 1000 messages; one unanswered at a time, 10 s wait, 3 tries | – |
 | PEER SOCKETS | output | Dials TCP or WebSocket (5 s), or uses a passive peer's socket; heartbeat (default 30 s) and keepAlive 30 s | – |
