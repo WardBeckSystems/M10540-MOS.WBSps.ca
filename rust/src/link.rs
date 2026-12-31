@@ -32,6 +32,11 @@ pub const ANSWER_SECONDS: u64 = 10;
 pub const TRIES: u32 = 3;
 /// The quiet time after which a WebSocket gets a keepAlive (4.0: no faster than every 30 seconds).
 const KEEP_ALIVE_SECONDS: u64 = 30;
+/// The time after which a connection of a caller that says nothing is closed.
+///
+/// Why: only so many callers have a place, and one that lost its network never says that it left. A caller that has a
+/// heartbeat says something far more often; another one connects again when it has something to say.
+const SILENT_LIMIT: Duration = Duration::from_secs(300);
 /// The longest wait to connect.
 const CONNECT_SECONDS: u64 = 5;
 
@@ -71,6 +76,7 @@ impl Transport {
     fn tcp(stream: TcpStream) -> Transport {
         let _ = stream.set_nodelay(true);
         let _ = stream.set_read_timeout(Some(READ_TICK));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(ANSWER_SECONDS)));
         Transport::Tcp {
             stream,
             decoder: Decoder::default(),
@@ -80,6 +86,7 @@ impl Transport {
 
     fn websocket(socket: tungstenite::WebSocket<TcpStream>) -> Transport {
         let _ = socket.get_ref().set_read_timeout(Some(READ_TICK));
+        let _ = socket.get_ref().set_write_timeout(Some(Duration::from_secs(ANSWER_SECONDS)));
         Transport::WebSocket(Box::new(socket))
     }
 
@@ -312,11 +319,17 @@ struct Pending {
 
 /// Runs one connection until it closes: reads and answers what comes, and (with a queue) sends the queue's
 /// messages one at a time. Gives back a message that was sent but not answered, for the next connection.
-fn run(
+fn run(transport: Transport, origin: Origin, queue: Option<Arc<Queue>>, label: &str) -> Option<Message> {
+    run_with_limit(transport, origin, queue, label, SILENT_LIMIT)
+}
+
+/// `run`, with the time after which a caller without a queue that says nothing is closed. Why: the test has a short one.
+fn run_with_limit(
     mut transport: Transport,
     origin: Origin,
     queue: Option<Arc<Queue>>,
     label: &str,
+    silent_limit: Duration,
 ) -> Option<Message> {
     let mut pending: Option<Pending> = None;
     let mut quiet_since = Instant::now();
@@ -390,6 +403,9 @@ fn run(
             if waiting.since.elapsed() >= Duration::from_secs(ANSWER_SECONDS) {
                 return close(&queue, "no answer", pending);
             }
+        }
+        if queue.is_none() && quiet_since.elapsed() >= silent_limit {
+            return close(&queue, "silent", pending);
         }
         let texts = match transport.read() {
             Ok(texts) => texts,
@@ -932,6 +948,20 @@ mod tests {
             assert_eq!(opened.is_ok(), served, "WebSocket");
         }
         wbs_common::guard::set_control_peers(None);
+    }
+
+    /// A caller that says nothing gives its place back, and one that does not read cannot hold a write for ever.
+    #[test]
+    fn a_silent_caller_is_closed() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut caller = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let transport = Transport::tcp(listener.accept().unwrap().0);
+        let Transport::Tcp { stream, .. } = &transport else { panic!("a TCP connection") };
+        assert_eq!(stream.write_timeout().unwrap(), Some(Duration::from_secs(ANSWER_SECONDS)));
+        let served = std::thread::spawn(move || run_with_limit(transport, Origin { port: Port::Upper, address: "127.0.0.1".into() }, None, "test in", Duration::from_millis(300)));
+        caller.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        assert_eq!(caller.read(&mut [0u8; 16]).unwrap(), 0, "closed");
+        assert!(served.join().unwrap().is_none());
     }
 
     #[test]
