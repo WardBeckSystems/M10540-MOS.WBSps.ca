@@ -697,6 +697,34 @@ mod tests {
         assert_eq!(items(&running, "A"), "352");
     }
 
+    /// Why: the two replace messages of 2.8 had no test, and a message that names no story or no item must change nothing.
+    #[test]
+    fn the_replace_messages_of_2_8_and_what_they_refuse() {
+        let mut running = order();
+        let legacy = |running: &mut RunningOrder, text: &str| running.legacy_action(&parse(text).unwrap());
+        legacy(&mut running, "<roStoryReplace><roID>RO1</roID><storyID>B</storyID><story><storyID>X</storyID></story><story><storyID>Y</storyID></story></roStoryReplace>").unwrap();
+        assert_eq!(stories(&running), "AXYC", "the story is replaced by the stories of the message, in its place");
+        legacy(&mut running, "<roItemReplace><roID>RO1</roID><storyID>A</storyID><itemID>2</itemID><item><itemID>8</itemID><objID>O8</objID><mosID>m</mosID></item><item><itemID>9</itemID><objID>O9</objID><mosID>m</mosID></item></roItemReplace>").unwrap();
+        assert_eq!(items(&running, "A"), "1893", "the item is replaced by the items of the message, in its place");
+        // refused: a story or an item that is not there, a message with no storyID or itemID, a swap of one story,
+        // and a message that is not a story or item message
+        for refused in [
+            "<roStoryReplace><roID>RO1</roID><storyID>NONE</storyID><story><storyID>Z</storyID></story></roStoryReplace>",
+            "<roStoryReplace><roID>RO1</roID><story><storyID>Z</storyID></story></roStoryReplace>",
+            "<roItemReplace><roID>RO1</roID><storyID>A</storyID><itemID>NONE</itemID><item><itemID>7</itemID><objID>O7</objID><mosID>m</mosID></item></roItemReplace>",
+            "<roItemReplace><roID>RO1</roID><storyID>A</storyID><item><itemID>7</itemID><objID>O7</objID><mosID>m</mosID></item></roItemReplace>",
+            "<roItemInsert><roID>RO1</roID><itemID>1</itemID><item><itemID>7</itemID><objID>O7</objID><mosID>m</mosID></item></roItemInsert>",
+            "<roStoryMoveMultiple><roID>RO1</roID></roStoryMoveMultiple>",
+            "<roItemMoveMultiple><roID>RO1</roID><storyID>A</storyID></roItemMoveMultiple>",
+            "<roStorySwap><roID>RO1</roID><storyID>A</storyID></roStorySwap>",
+            "<roCreate><roID>RO1</roID></roCreate>",
+        ] {
+            assert!(legacy(&mut running, refused).is_err(), "{refused}");
+        }
+        assert_eq!(stories(&running), "AXYC", "a refused message changes no story");
+        assert_eq!(items(&running, "A"), "1893", "a refused message changes no item");
+    }
+
     #[test]
     fn lists_back_what_was_sent_and_refuses_duplicates() {
         let running = order();
