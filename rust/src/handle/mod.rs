@@ -38,10 +38,8 @@ pub const PROFILES: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 /// a caller must not grow the saved state without limit (business case audit 2026-12-20, security F4).
 const MOST_FOUND_PEERS: usize = 64;
 const MOST_ORDERS: usize = 256;
-/// The most machine descriptions and searchable schemas kept, and the most story bodies of one running order. Why:
-/// each is kept under a name that the caller chooses.
+/// The most machine descriptions and searchable schemas kept. Why: each is kept under a name that the caller chooses.
 const MOST_DESCRIPTIONS: usize = 256;
-const MOST_STORY_BODIES: usize = 4096;
 
 /// Keeps `value` under `key` in `map`, unless the key is new and the map holds `most` entries already. Gives false when
 /// it was not kept. Why: a caller must not grow the memory without limit (security audit 2026-12-24, #41).

@@ -18,7 +18,68 @@
 
 use crate::xml::Element;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use crate::received::held_bytes;
+
+/// The most memory that the running orders of one kind (those of newsroom systems, or the Tap's own) hold together, and
+/// the most that the story bodies sent to them hold, in bytes. Why: a sender can add stories and bodies without end.
+const MOST_BYTES_OF_ORDERS: usize = 128 * 1024 * 1024;
+const MOST_BYTES_OF_BODIES: usize = 64 * 1024 * 1024;
+/// The most story bodies and the most statuses of one order, and the most characters of the words of a status.
+const MOST_BODIES: usize = 4096;
+const MOST_STATUSES: usize = 16 * 1024;
+const MOST_CHARACTERS: usize = 256;
+
+/// The room that is left for one running order beside the others, in bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct Room {
+    pub order: usize,
+    pub bodies: usize,
+}
+
+/// Gives the room for one order beside `others`. Why: the limits are for all orders together.
+pub fn room_beside<'order>(others: impl Iterator<Item = &'order RunningOrder>) -> Room {
+    let full = Room { order: MOST_BYTES_OF_ORDERS, bodies: MOST_BYTES_OF_BODIES };
+    others.fold(full, |room, other| Room {
+        order: room.order.saturating_sub(other.held()),
+        bodies: room.bodies.saturating_sub(other.body_bytes),
+    })
+}
+
+/// Gives the first ID of `added` that is in `kept` already, or that comes twice.
+///
+/// Why a set: each new story was compared with each kept one, which took minutes for a very long message.
+fn first_known(kept: &[Element], added: &[Element], identifier_of: fn(&Element) -> String) -> Option<String> {
+    let mut known: HashSet<String> = kept.iter().map(identifier_of).collect();
+    added.iter().map(identifier_of).find(|identifier| !known.insert(identifier.clone()))
+}
+
+/// Gives the first of `identifiers` that no element has.
+fn first_missing<'text>(elements: &[Element], identifiers: impl Iterator<Item = &'text str>, identifier_of: fn(&Element) -> String) -> Option<&'text str> {
+    let known: HashSet<String> = elements.iter().map(identifier_of).collect();
+    let mut identifiers = identifiers;
+    identifiers.find(|identifier| !known.contains(*identifier))
+}
+
+/// Moves the elements with these IDs, in the order given, before `before` (None, or one that is moved itself: to the end).
+fn move_elements(elements: &mut Vec<Element>, identifiers: &[String], before: Option<&str>, identifier_of: fn(&Element) -> String) {
+    let wanted: HashSet<&String> = identifiers.iter().collect();
+    let (mut moved, mut kept) = (HashMap::new(), Vec::new());
+    for element in elements.drain(..) {
+        let identifier = identifier_of(&element);
+        if wanted.contains(&identifier) {
+            moved.insert(identifier, element);
+        } else {
+            kept.push(element);
+        }
+    }
+    let at = before
+        .and_then(|reference| kept.iter().position(|element| identifier_of(element) == reference))
+        .unwrap_or(kept.len());
+    kept.splice(at..at, identifiers.iter().filter_map(|identifier| moved.remove(identifier)));
+    *elements = kept;
+}
 
 /// One running order.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -34,6 +95,8 @@ pub struct RunningOrder {
     pub statuses: BTreeMap<String, (String, String)>,
     /// The bodies of stories (roStorySend), by storyID.
     pub bodies: BTreeMap<String, Element>,
+    /// The memory that the bodies hold, in bytes.
+    body_bytes: usize,
     /// When it last changed (seconds since 1970). Why: the face shows what moved.
     pub changed: f64,
 }
@@ -151,14 +214,8 @@ impl RunningOrder {
         before: Option<&str>,
         stories: Vec<Element>,
     ) -> Result<(), String> {
-        for story in &stories {
-            if self
-                .stories
-                .iter()
-                .any(|existing| story_id(existing) == story_id(story))
-            {
-                return Err(format!("story {} is there already", story_id(story)));
-            }
+        if let Some(identifier) = first_known(&self.stories, &stories, story_id) {
+            return Err(format!("story {identifier} is there already"));
         }
         let at = match before.filter(|identifier| !identifier.is_empty()) {
             Some(identifier) => self.story_index(identifier)?,
@@ -182,44 +239,28 @@ impl RunningOrder {
         before: Option<&str>,
     ) -> Result<(), String> {
         // every ID checked first: a refused move changes nothing
-        for identifier in identifiers
-            .iter()
-            .map(String::as_str)
-            .chain(before.filter(|identifier| !identifier.is_empty()))
-        {
-            self.story_index(identifier)?;
+        let before = before.filter(|identifier| !identifier.is_empty());
+        let named = identifiers.iter().map(String::as_str).chain(before);
+        if let Some(identifier) = first_missing(&self.stories, named, story_id) {
+            return Err(format!("no story {identifier}"));
         }
         if before
             .is_some_and(|reference| identifiers.iter().any(|identifier| identifier == reference))
         {
             return Err("a story cannot move before itself".into());
         }
-        let moved: Vec<Element> = identifiers
-            .iter()
-            .filter_map(|identifier| {
-                self.stories
-                    .iter()
-                    .find(|story| &story_id(story) == identifier)
-                    .cloned()
-            })
-            .collect();
-        self.stories
-            .retain(|story| !identifiers.contains(&story_id(story)));
-        let at = match before.filter(|identifier| !identifier.is_empty()) {
-            Some(reference) => self.story_index(reference)?,
-            None => self.stories.len(),
-        };
-        self.stories.splice(at..at, moved);
+        move_elements(&mut self.stories, identifiers, before, story_id);
         self.touched()
     }
 
     /// Deletes stories.
     pub fn delete_stories(&mut self, identifiers: &[String]) -> Result<(), String> {
-        for identifier in identifiers {
-            self.story_index(identifier)?;
+        if let Some(identifier) = first_missing(&self.stories, identifiers.iter().map(String::as_str), story_id) {
+            return Err(format!("no story {identifier}"));
         }
+        let deleted: HashSet<&String> = identifiers.iter().collect();
         self.stories
-            .retain(|story| !identifiers.contains(&story_id(story)));
+            .retain(|story| !deleted.contains(&story_id(story)));
         self.touched()
     }
 
@@ -239,16 +280,10 @@ impl RunningOrder {
     ) -> Result<(), String> {
         let (index, mut items) = self.items_of(story)?;
         let result = (|| {
-            for item in &new_items {
-                if items
-                    .iter()
-                    .any(|existing| item_id(existing) == item_id(item))
-                {
-                    return Err(format!(
-                        "item {} is there already in story {story}",
-                        item_id(item)
-                    ));
-                }
+            if let Some(identifier) = first_known(&items, &new_items, item_id) {
+                return Err(format!(
+                    "item {identifier} is there already in story {story}"
+                ));
             }
             let at = match before.filter(|identifier| !identifier.is_empty()) {
                 Some(identifier) => items
@@ -291,37 +326,15 @@ impl RunningOrder {
         before: Option<&str>,
     ) -> Result<(), String> {
         let (index, mut items) = self.items_of(story)?;
-        let result = (|| {
-            for identifier in identifiers {
-                if !items.iter().any(|item| &item_id(item) == identifier) {
-                    return Err(format!("no item {identifier} in story {story}"));
-                }
+        let before = before.filter(|identifier| !identifier.is_empty());
+        let named = identifiers.iter().map(String::as_str).chain(before);
+        let result = match first_missing(&items, named, item_id) {
+            Some(identifier) => Err(format!("no item {identifier} in story {story}")),
+            None => {
+                move_elements(&mut items, identifiers, before, item_id);
+                Ok(())
             }
-            if let Some(reference) = before.filter(|identifier| !identifier.is_empty()) {
-                if !items.iter().any(|item| item_id(item) == reference) {
-                    return Err(format!("no item {reference} in story {story}"));
-                }
-            }
-            let moved: Vec<Element> = identifiers
-                .iter()
-                .filter_map(|identifier| {
-                    items
-                        .iter()
-                        .find(|item| &item_id(item) == identifier)
-                        .cloned()
-                })
-                .collect();
-            items.retain(|item| !identifiers.contains(&item_id(item)));
-            let at = match before.filter(|identifier| !identifier.is_empty()) {
-                Some(reference) => items
-                    .iter()
-                    .position(|item| item_id(item) == reference)
-                    .unwrap_or(items.len()),
-                None => items.len(),
-            };
-            items.splice(at..at, moved);
-            Ok(())
-        })();
+        };
         self.put_items(index, items);
         result.and_then(|_| self.touched())
     }
@@ -329,12 +342,10 @@ impl RunningOrder {
     /// Deletes items of a story.
     pub fn delete_items(&mut self, story: &str, identifiers: &[String]) -> Result<(), String> {
         let (index, mut items) = self.items_of(story)?;
-        let missing = identifiers
-            .iter()
-            .find(|identifier| !items.iter().any(|item| &&item_id(item) == identifier))
-            .cloned();
+        let missing = first_missing(&items, identifiers.iter().map(String::as_str), item_id);
         if missing.is_none() {
-            items.retain(|item| !identifiers.contains(&item_id(item)));
+            let deleted: HashSet<&String> = identifiers.iter().collect();
+            items.retain(|item| !deleted.contains(&item_id(item)));
         }
         self.put_items(index, items);
         match missing {
@@ -489,15 +500,60 @@ impl RunningOrder {
         self.replace_item(story, &identifier, vec![item])
     }
 
-    /// Keeps a status from roElementStat (element `RO`, `STORY` or `ITEM`).
+    /// About the memory that the fields and the stories hold, in bytes.
+    fn held(&self) -> usize {
+        held_bytes(&self.head) + self.stories.iter().map(held_bytes).sum::<usize>()
+    }
+
+    /// Refuses an order that is larger than its room. Why: see MOST_BYTES_OF_ORDERS.
+    pub fn check_room(&self, room: Room) -> Result<(), String> {
+        if self.held() > room.order {
+            return Err("no room for more in the running orders".into());
+        }
+        Ok(())
+    }
+
+    /// Makes a change of the fields or the stories. A change that makes the order larger than its room is taken back.
+    pub fn change_within<Done>(&mut self, room: Room, change: impl FnOnce(&mut RunningOrder) -> Result<Done, String>) -> Result<Done, String> {
+        let (before, head, stories) = (self.held(), self.head.clone(), self.stories.clone());
+        let done = change(self)?;
+        if self.held() > before {
+            if let Err(why) = self.check_room(room) {
+                (self.head, self.stories) = (head, stories);
+                return Err(why);
+            }
+        }
+        Ok(done)
+    }
+
+    /// Keeps the body of a story (roStorySend), or says why it does not fit.
+    pub fn keep_body(&mut self, story: String, body: Element, room: Room) -> Result<(), String> {
+        let former = self.bodies.get(&story).map(held_bytes);
+        if former.is_none() && self.bodies.len() >= MOST_BODIES {
+            return Err(format!("{MOST_BODIES} story bodies are kept already"));
+        }
+        let bytes = self.body_bytes - former.unwrap_or(0) + held_bytes(&body);
+        if bytes > room.bodies {
+            return Err("no room for more story bodies".into());
+        }
+        self.body_bytes = bytes;
+        self.bodies.insert(story, body);
+        Ok(())
+    }
+
+    /// Keeps a status from roElementStat (element `RO`, `STORY` or `ITEM`), when it is one of the first MOST_STATUSES.
     pub fn set_status(&mut self, body: &Element) {
         let key = match (body.optional_text("storyID"), body.optional_text("itemID")) {
             (Some(story), Some(item)) => format!("{story}/{item}"),
             (Some(story), None) => story,
             _ => String::new(),
         };
-        self.statuses
-            .insert(key, (body.text_of("status"), body.text_of("time")));
+        let short = |field: &str| body.text_of(field).chars().take(MOST_CHARACTERS).collect::<String>();
+        let is_kept = key.len() <= 4 * MOST_CHARACTERS
+            && crate::handle::keep_at_most(&mut self.statuses, key, (short("status"), short("time")), MOST_STATUSES);
+        if !is_kept {
+            return;
+        }
         self.changed = wbs_common::now_seconds();
     }
 
@@ -652,5 +708,56 @@ mod tests {
             &parse("<roCreate><roSlug>no ID</roSlug></roCreate>").unwrap()
         )
         .is_err());
+    }
+
+    /// A message with very many stories or items is a short work.
+    #[test]
+    fn a_very_long_message_is_a_short_work() {
+        let started = std::time::Instant::now();
+        let elements = |name: &str, identifier: &str, first: usize| -> Vec<Element> { (first..first + 30_000).map(|number| Element::new(name).with_text(identifier, &number.to_string())).collect() };
+        let mut order = RunningOrder::default();
+        order.insert_stories(None, elements("story", "storyID", 0)).unwrap();
+        order.insert_stories(Some("0"), elements("story", "storyID", 30_000)).unwrap();
+        assert_eq!(story_id(&order.stories[30_000]), "0");
+        assert!(order.insert_stories(None, elements("story", "storyID", 1)).is_err());
+        order.insert_items("5", None, elements("item", "itemID", 0)).unwrap();
+        order.insert_items("5", None, elements("item", "itemID", 30_000)).unwrap();
+        let half: Vec<String> = (0..30_000).map(|number| number.to_string()).collect();
+        order.move_items("5", &half, None).unwrap();
+        order.delete_items("5", &half).unwrap();
+        order.move_stories(&half, Some("30000")).unwrap();
+        assert_eq!((story_id(&order.stories[0]), story_id(&order.stories[30_000])), ("0".into(), "30000".into()));
+        order.delete_stories(&half).unwrap();
+        assert_eq!(order.stories.len(), 30_000);
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    }
+
+    /// The bodies, the statuses and the stories have a limit, and what is kept can still change or go.
+    #[test]
+    fn an_order_does_not_grow_without_end() {
+        let mut order = order();
+        let body = |length: usize| Element::new("roStorySend").with_text("storyBody", &"x".repeat(length));
+        let room = |bytes: usize| Room { order: bytes, bodies: bytes };
+        order.keep_body("A".into(), body(5_000), room(10_000)).unwrap();
+        assert!(order.keep_body("B".into(), body(5_000), room(10_000)).is_err());
+        order.keep_body("A".into(), body(6_000), room(10_000)).unwrap();
+        assert_eq!(room_beside([&order, &order].into_iter()).bodies, MOST_BYTES_OF_BODIES - 2 * held_bytes(&body(6_000)));
+        for number in 0..MOST_BODIES + 5 {
+            let _ = order.keep_body(number.to_string(), body(1), room(usize::MAX));
+        }
+        assert_eq!(order.bodies.len(), MOST_BODIES);
+        for number in 0..MOST_STATUSES + 5 {
+            order.set_status(&Element::new("roElementStat").with_text("storyID", &number.to_string()).with_text("status", &"P".repeat(9_000)));
+        }
+        order.set_status(&Element::new("roElementStat").with_text("storyID", &"s".repeat(9_000)));
+        assert_eq!((order.statuses.len(), order.statuses["7"].0.len()), (MOST_STATUSES, MOST_CHARACTERS));
+
+        let full = room(order.held());
+        let before = order.stories.clone();
+        let insert = |order: &mut RunningOrder| order.insert_stories(None, vec![Element::new("story").with_text("storyID", "NEW")]);
+        assert!(order.change_within(full, insert).is_err());
+        assert_eq!(order.stories, before, "a refused change changes nothing");
+        order.change_within(room(0), |order| order.delete_stories(&[story_id(&before[0])])).unwrap();
+        order.change_within(room(usize::MAX), insert).unwrap();
     }
 }

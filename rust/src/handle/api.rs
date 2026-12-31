@@ -103,6 +103,10 @@ pub fn make_order(value: &Value) -> Result<Value, String> {
         "roCreate" | "roReplace" => {
             let order = RunningOrder::from_message(&body)?;
             let mut current = state();
+            order.check_room(current.room_of_own_order(&running_order_id))?;
+            if !current.newsroom_orders.contains_key(&running_order_id) && current.newsroom_orders.len() >= super::MOST_ORDERS {
+                return Err(format!("{} running orders are kept already: delete one first", super::MOST_ORDERS));
+            }
             let existed = current
                 .newsroom_orders
                 .insert(running_order_id.clone(), order)

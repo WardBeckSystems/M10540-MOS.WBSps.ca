@@ -452,6 +452,10 @@ fn each_device_message_reaches_its_handler() {
     );
     assert!(kept_order().is_none(), "roDelete");
 
+    // all objects go to a peer once at a time, and a very long pause is made short
+    assert_eq!(told("<mosReqAll><pause>999999999</pause></mosReqAll>")[0].text_of("status"), "ACK");
+    assert_eq!(told("<mosReqAll><pause>999999999</pause></mosReqAll>")[0].text_of("status"), "NACK");
+
     let unknown = told("<mosReqObj><objID>NONE</objID></mosReqObj>");
     assert_eq!(unknown[0].name, "mosAck");
     assert_eq!(unknown[0].text_of("statusDescription"), "unknown object");
