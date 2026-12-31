@@ -40,6 +40,7 @@
 //!
 //! The settings, the peers, the Tap's objects and all running orders are kept in mos.json beside the log.
 
+mod body;
 pub mod handle;
 pub mod link;
 pub mod message;
