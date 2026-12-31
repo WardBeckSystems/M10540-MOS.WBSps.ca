@@ -13,9 +13,12 @@
 //!   the Tap's own copy); each newsroom system is told (mosObj). Its state shows in GET /api/mos (`transfers`).
 //! - A copy never replaces another one: when other bytes have its name already, it becomes `<name>-2` (`place`). The same
 //!   object copied again after a restart gets the file that is there, when it is still the same.
+//! - A copy is finished only when every announced byte came (body.rs). An answer that announces no length is kept, and its
+//!   transfer says `length_checked: false`. MOS itself gives no size in bytes: `objDur` is a time.
 //! - A file is never held whole in memory: it is streamed to the disk and from the disk. The media folder has a quota
 //!   (WBS_MOS_MEDIA_QUOTA, bytes; else 16 GiB); a copy that would pass it is refused and its partial file removed.
 
+use crate::body::{Body, Framing};
 use crate::xml::Element;
 use crate::{event, state};
 use serde_json::{json, Value};
@@ -264,15 +267,25 @@ pub fn serve(mut stream: TcpStream, request_path: &str, allowed: bool) {
     }
 }
 
+/// A finished copy.
+#[derive(Debug, PartialEq)]
+pub struct Fetched {
+    pub bytes: u64,
+    /// Where the file is. It is not the path asked for when other bytes have that name (`place`).
+    pub path: PathBuf,
+    /// False: the answer announced no length, so nobody can tell whether the connection dropped.
+    pub is_length_checked: bool,
+}
+
 /// Copies a file of `<objPath>` into `destination`: http:// only, and only from `sender` (the address of the peer that
-/// sent the running order), streamed to the disk and refused past LARGEST_FILE or the media folder's quota. Gives the
-/// byte count and the path of the file, which is not `destination` when other bytes have that name (`place`).
+/// sent the running order), streamed to the disk and refused past LARGEST_FILE or the media folder's quota, or
+/// when its length is not the announced one.
 ///
 /// Why (business case audit 2026-12-20, security F1 and F3): a local path or file:// let any peer copy any file the
 /// user can read and then download it from the media folder, and any http:// address let a peer make the Tap fetch
 /// another machine's or its own pages (server-side request forgery). The parent MOS (Media Object Server protocol)
 /// device of profile 6 is the one that sent the item, so the copy comes from that machine and no other.
-pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<(u64, PathBuf), String> {
+pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<Fetched, String> {
     let Some(rest) = path.strip_prefix("http://") else {
         return Err(format!(
             "{path}: only http:// from the sending machine is copied"
@@ -333,7 +346,8 @@ pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Re
         }
         head.push(byte[0]);
     }
-    let status = String::from_utf8_lossy(&head)
+    let head = String::from_utf8_lossy(&head);
+    let status = head
         .split_whitespace()
         .nth(1)
         .unwrap_or("")
@@ -341,10 +355,20 @@ pub fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Re
     if status != "200" {
         return Err(format!("{path}: HTTP {status}"));
     }
+    let framing = Framing::of(&head).map_err(|why| format!("{path}: {why}"))?;
+    if matches!(framing, Framing::Length(length) if length > LARGEST_FILE) {
+        return Err(format!("{path}: larger than {LARGEST_FILE} bytes"));
+    }
+    let mut body = Body::new(&stream, framing);
     let partial = partial_path(destination);
-    let placed = store(&mut stream, &partial, LARGEST_FILE, media_quota()).and_then(|count| {
-        let placed = place(&partial, destination).map_err(|place_error| place_error.to_string())?;
-        Ok((count, placed))
+    let placed = store(&mut body, &partial, LARGEST_FILE, media_quota()).and_then(|bytes| {
+        body.check_end()?;
+        let path = place(&partial, destination).map_err(|place_error| place_error.to_string())?;
+        Ok(Fetched {
+            bytes,
+            path,
+            is_length_checked: framing != Framing::Unannounced,
+        })
     });
     placed.map_err(|why| {
         let _ = std::fs::remove_file(&partial);
@@ -422,7 +446,11 @@ fn copy(key: &str, item: &Element, path: &str, sender: &str) {
         .unwrap_or_else(|| format!("{family}_{}", item.text_of("objID")));
     let result = fetch_into(path, sender, &media_folder().join(&name));
     let finished = match result {
-        Ok((size, placed)) => {
+        Ok(Fetched {
+            bytes: size,
+            path: placed,
+            is_length_checked,
+        }) => {
             let name = placed
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
@@ -450,10 +478,11 @@ fn copy(key: &str, item: &Element, path: &str, sender: &str) {
                 crate::handle::tell_newsroom_peers(object.clone());
             }
             event(format!(
-                "copied {} from {mos_id}: {size} bytes",
-                item.text_of("objID")
+                "copied {} from {mos_id}: {size} bytes{}",
+                item.text_of("objID"),
+                if is_length_checked { "" } else { ", length not announced" }
             ));
-            json!({"state": "done", "bytes": size, "file": name})
+            json!({"state": "done", "bytes": size, "file": name, "length_checked": is_length_checked})
         }
         Err(why) => {
             event(format!(

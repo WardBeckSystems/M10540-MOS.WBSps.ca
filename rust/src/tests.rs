@@ -190,7 +190,11 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
             &scratch
         )
         .unwrap(),
-        (clip.len() as u64, scratch.clone())
+        transfer::Fetched {
+            bytes: clip.len() as u64,
+            path: scratch.clone(),
+            is_length_checked: true
+        }
     );
     assert_eq!(std::fs::read(&scratch).unwrap(), clip);
     assert!(

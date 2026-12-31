@@ -74,6 +74,9 @@ Redirection (profile 6):
 - An item of a running order can name an object that another machine holds, with an `http://` `<objPath>`.
 - The Tap copies the file only from the machine that sent the running order. It does not take local paths.
 - The copy goes into the media folder. The Tap keeps it as one of its own objects.
+- A copy is finished only when all of it came. When the answer ends before its announced length, or more comes, the Tap
+  removes the part that it wrote, and the transfer is `failed` with the reason. An answer that announces no length is
+  kept with `length_checked: false`: a dropped connection cannot be told from the end.
 - A copy never replaces a file. When another file has its name, the copy becomes `<name>-2`. When a file in the folder
   has the same bytes already (a copy after a restart), that file is used.
 - Limits: 4 GiB for each file, 4 copies at a time, 256 copies kept.
@@ -285,7 +288,7 @@ Crate [`wbs-mos`](https://github.com/WardBeckSystems/M10540-MOS.WBSps.ca/tree/ma
 | `fn media_base() -> String` (`transfer`) | The address the other machines fetch the Tap's files from (WBS_MOS_MEDIA_BASE, else http://&lt;host>.local:&lt;WebSocket port>/mos/media/). |
 | `fn own_paths(file: &str) -> Element` (`transfer`) | The `<objPaths>` of one of the Tap's files. |
 | `fn serve(mut stream: TcpStream, request_path: &str, allowed: bool)` (`transfer`) | Answers a plain HTTP GET of a media file on the WebSocket port (the request line already read). |
-| `fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<(u64, PathBuf), String>` (`transfer`) | Copies a file of `<objPath>` into `destination`: http:// only, and only from `sender` (the address of the peer that sent the running order), streamed to the … |
+| `fn fetch_into(path: &str, sender: &str, destination: &std::path::Path) -> Result<Fetched, String>` (`transfer`) | Copies a file of `<objPath>` into `destination`: http:// only, and only from `sender` (the address of the peer that sent the running order), streamed to the … |
 | `fn follow(items: Vec<Element>, sender: &str)` (`transfer`) | Copies each item of a running order whose object another machine holds (once each). |
 | `const MESSAGE_LIMIT: usize = 8 * 1024 * 1024` (`wire`) | The longest message read, in characters. |
 | `enum Encoding` (`wire`) | A connection's text encoding. |
@@ -428,6 +431,7 @@ The profile publishes no parameters. Control MOS with the API above.
 | `rust/src/link.rs` | The sockets: the listeners, and one sender for each peer and port |
 | `rust/src/message.rs` | The envelope, the message kinds, their ports and the times |
 | `rust/src/running.rs` | A running order and its changes |
+| `rust/src/body.rs` | The body of an HTTP answer: its announced length, the pieces of a chunked one, and an early end |
 | `rust/src/transfer.rs` | Profile 6: the media folder, the copies and the file server |
 | `rust/src/wire.rs` | The text encodings and the message ends |
 | `rust/src/xml.rs` | The XML (Extensible Markup Language) reader and writer |
