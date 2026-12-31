@@ -122,6 +122,231 @@ The wire:
 The messages that mean something (not heartbeats or plain ACKs) also go on the XTM's loudness timeline
 (`GET /api/mos/timeline`).
 
+## Manual
+
+<!-- made:manual -->
+The same manual is in the console: put the pointer on the module and press **?**.
+
+- M10540 MOS Link
+- M10540 MOS Running Orders
+- M10540 MOS Objects
+- M10540 MOS Monitor
+
+### M10540 MOS Link
+
+#### What it is for
+
+The MOS Link connects the Audio Tap to a newsroom system. MOS (Media Object Server protocol) lets a newsroom and a media machine exchange rundowns and objects. Set up this module first.
+
+#### How it works
+
+The Tap has two names: a MOS ID as a media device and an NCS ID (newsroom computer system) as a newsroom. The other machine is a peer. You add a peer with its address and its name. The Tap then speaks to it on three TCP ports or on one WebSocket port. A heartbeat goes to each peer every 30 s. A machine that calls the Tap by itself also comes into the list.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **MOS ID** | Holds the name of the Tap as a media device. |
+| 2 | **NCS ID** | Holds the name of the Tap as a newsroom system. |
+| 3 | **KEEP IDS** | Saves the two names. |
+| 4 | **Port line** | Shows the ports that the Tap serves: TCP 10540, 10541 and 10542, and WEBSOCKET 10543. |
+| 5 | **Counters** | Count the messages: IN, OUT, NACK (refused), FAILED and BAD. |
+| 6 | **PEERS** | Lists each peer with its name, its address and three lamps for the lower, upper and query ports. × takes a peer away. CALLED IN marks a peer that made the first call. |
+| 7 | **HOST** | Holds the network address of a new peer. |
+| 8 | **ITS ID** | Holds the MOS ID or the NCS ID of the new peer. |
+| 9 | **IT IS** | Selects what the peer is: A MOS DEVICE or A NEWSROOM (NCS). |
+| 10 | **4.0 WEBSOCKET PORT** | Holds the WebSocket port of a peer that uses MOS 4.0. Leave it empty for TCP. |
+| 11 | **ADD** | Adds the peer. |
+| 12 | **Event lines** | Show the last six events of the links. |
+
+#### How to connect a newsroom system
+
+1. Agree on the names with the person who runs the newsroom system.
+2. Type MOS ID and NCS ID.
+3. Push KEEP IDS.
+4. Type the address of the newsroom system at HOST.
+5. Type its name at ITS ID.
+6. Pick A NEWSROOM (NCS) at IT IS.
+7. Push ADD.
+
+**Result:** The newsroom system is under PEERS and the IN and OUT counters go up.
+
+#### How to find out why a peer does not answer
+
+1. Look at the three lamps of the peer.
+2. Read the event lines.
+3. Compare the names on the two machines, letter by letter.
+4. Go to the MOS Monitor and read the last messages.
+
+**Result:** You know if the fault is the network, a name or a refused message.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| Nothing comes into the list after ADD. | HOST or ITS ID is empty. The module RUNNING ORDERS shows the message HOST AND ITS ID FIRST. | Type the two fields and push ADD again. |
+| The port line shows NOT SERVED. | The Audio Tap could not open a port, often because another program uses it. | Stop the other MOS program on this computer. Then start the Audio Tap again. |
+| NACK goes up. | One side refuses messages, often because a name is wrong. | Compare the MOS ID and the NCS ID on the two machines. |
+| A screen shows NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+### M10540 MOS Running Orders
+
+#### What it is for
+
+This module shows the rundowns that newsrooms send, and the orders that the Tap has itself. Use it to follow a show and to give play commands to a MOS device.
+
+#### How it works
+
+A running order has stories, and a story has items. An item is one object to play, for example a clip. You pick an order in one of the two lists and see its stories, its items and their status. The keys CUE, READY, PLAY and STOP work on one picked item of an order of the Tap. They send the command to the MOS device in TO.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **FROM NEWSROOMS** | Lists the orders that newsroom systems sent. |
+| 2 | **THE TAP'S OWN** | Lists the orders that the Tap made. |
+| 3 | **NEW ORDER ID** | Holds the name of a new order. Leave it empty for RO and a number. |
+| 4 | **TO** | Selects the MOS device that gets the order. |
+| 5 | **MAKE** | Makes a new order with one story. |
+| 6 | **SEND** | Sends the picked order to the device in TO. |
+| 7 | **READY** | Tells the device that the picked order is ready for air. |
+| 8 | **Order view** | Shows the picked order with its stories, its items and the status of each item. Click an item to pick it. |
+| 9 | **CUE** | Asks the device to prepare the picked item. |
+| 10 | **READY (item)** | Asks the device to make the picked item ready to play. |
+| 11 | **PLAY** | Asks the device to play the picked item. |
+| 12 | **STOP** | Asks the device to stop the picked item. |
+| 13 | **Result line** | Shows the answer to the last key. |
+
+#### How to follow the rundown of a newsroom
+
+1. Connect the newsroom system at MOS LINK.
+2. Look at FROM NEWSROOMS.
+3. Click the running order of your show.
+4. Read the stories, the items and their status.
+
+**Result:** The view changes when the newsroom changes the rundown.
+
+#### How to make an order and send it to a device
+
+1. Type a name at NEW ORDER ID.
+2. Push MAKE.
+3. Click the new order under THE TAP'S OWN.
+4. Pick the device at TO.
+5. Push SEND.
+6. Read the result line.
+
+**Result:** The device has the order. It has one story and no items.
+
+#### How to play an item on a device
+
+1. Click an order of the Tap that has items.
+2. Pick the device at TO.
+3. Click the item.
+4. Push CUE.
+5. Push PLAY at the correct time.
+6. Push STOP to end it.
+
+**Result:** The status beside the item follows the device.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| You cannot pick an item in an order that you made here. | MAKE gives an order with one story and no items. | Use a running order that has items, or ask the engineer to add items through the interface of the Tap. |
+| TO is empty. | No peer is A MOS DEVICE. | Add the device at MOS LINK and pick A MOS DEVICE at IT IS. |
+| The play keys do nothing on an order of a newsroom. | The keys work only on an order of the Tap. | Play that order from the newsroom system. |
+| A screen shows NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+### M10540 MOS Objects
+
+#### What it is for
+
+This module shows media objects: those of the Tap, and those of other MOS devices. Use it to offer an object to the newsroom and to look for a clip on a device.
+
+#### How it works
+
+An object is a description of a clip, a sound or a picture. It has a slug, which is its short title, and a type. When you make an object, the Tap tells each newsroom system. To see the objects of a device, you ask the device. The answer comes into the list, 200 objects at most.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **THE TAP'S OWN** | Lists the objects of the Tap. × takes an object away, and the newsrooms are told. |
+| 2 | **SLUG** | Holds the short title of a new object. |
+| 3 | **TYPE** | Selects AUDIO, VIDEO, STILL or OTHER. |
+| 4 | **MAKE** | Makes the object and tells each newsroom system. |
+| 5 | **COPIED HERE** | Lists the media files that the Tap copied to this computer. |
+| 6 | **FROM MOS DEVICES** | Lists the first 200 objects that devices sent. |
+| 7 | **ASK** | Selects the device that you ask. |
+| 8 | **SEARCH** | Holds the words that FIND looks for. |
+| 9 | **ALL** | Asks the device for all its objects. |
+| 10 | **FIND** | Asks the device for the objects that have the words of SEARCH. |
+| 11 | **INFO** | Asks the device what machine it is. |
+
+#### How to offer an object to the newsroom
+
+1. Type a short title at SLUG.
+2. Pick the type at TYPE.
+3. Push MAKE.
+
+**Result:** The object is under THE TAP'S OWN, and each connected newsroom system gets it.
+
+#### How to find a clip on a device
+
+1. Pick the device at ASK.
+2. Type a word of the title at SEARCH.
+3. Push FIND.
+4. Read the list FROM MOS DEVICES.
+
+**Result:** The list shows the objects that the device found.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| ASK has no device. | No peer is A MOS DEVICE. | Add the device at MOS LINK. |
+| FIND gives nothing, but ALL gives a list. | Some devices have no search. | Push ALL and look through the list. |
+| A clip is not in the list. | The list shows 200 objects at most. | Use SEARCH and FIND with more exact words. |
+| A screen shows NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+### M10540 MOS Monitor
+
+#### What it is for
+
+The MOS Monitor shows each message between the Tap and its peers. Use it when a rundown or an object does not arrive.
+
+#### How it works
+
+Each line is one message with its time, its direction, its kind, the peer and what the Tap did with it. A bad message has a mark. A click on a line shows the whole message. The list keeps the last five minutes, 400 lines at most.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **PAUSE** | Stops the list so that you can read. Push it again to go on. |
+| 2 | **CLEAR** | Empties the list. |
+| 3 | **Message list** | Shows the messages. IN came to the Tap and OUT left it. Click a line to read it. |
+| 4 | **Whole message** | Shows the text of the picked message. |
+
+#### How to find a refused message
+
+1. Push CLEAR.
+2. Do the action that fails.
+3. Push PAUSE.
+4. Look for a line with a mark.
+5. Click the line and read the whole message.
+6. Push PAUSE again.
+
+**Result:** You see which message fails and what the Tap answered.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The list does not move. | PAUSE is on, or no peer is connected. | Push PAUSE. Then look at PEERS on the MOS Link. |
+| An old message is gone. | The list keeps five minutes only. | Do the action again and push PAUSE at once. |
+<!-- /made:manual -->
+
 ## How to use
 
 <!-- made:use -->
