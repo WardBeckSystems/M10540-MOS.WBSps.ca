@@ -396,6 +396,11 @@ pub fn follow(items: Vec<Element>, sender: &str) {
         if mos_id.is_empty() || mos_id == own || object_id.is_empty() {
             continue;
         }
+        // a copy must not take the place of a recording of the Tap
+        if let Err(why) = crate::assets::refuse_offered(&object_id) {
+            event(why);
+            continue;
+        }
         let Some(path) = item
             .child("objPaths")
             .and_then(|paths| paths.child("objPath"))

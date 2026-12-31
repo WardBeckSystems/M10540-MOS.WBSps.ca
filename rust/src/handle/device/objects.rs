@@ -3,6 +3,7 @@
 //! (Newsroom Computer System), and the store itself (made, changed, deleted, searched and told to each NCS).
 
 use super::{DeviceRequest, Reply};
+use crate::assets::refuse_offered;
 use crate::handle::{answer, object_acknowledge, send_to};
 use crate::message::now_text;
 use crate::xml::Element;
@@ -96,8 +97,8 @@ pub(super) fn act_on_one(request: &DeviceRequest) -> Reply {
     let object_id = body.attribute("objID").unwrap_or("").to_string();
     let result = match operation.as_str() {
         "NEW" => create_object(body, None),
-        "UPDATE" => create_object(body, Some(&object_id)),
-        "DELETE" => delete_object(&object_id),
+        "UPDATE" => refuse_offered(&object_id).and_then(|()| create_object(body, Some(&object_id))),
+        "DELETE" => refuse_offered(&object_id).and_then(|()| delete_object(&object_id)),
         _ => Err(format!("unknown operation {operation}")),
     };
     match result {
@@ -264,7 +265,7 @@ pub fn create_object(fields: &Element, update: Option<&str>) -> Result<Element, 
 }
 
 /// Deletes one of the Tap's objects, and gives it as it goes (status DELETED).
-pub(in crate::handle) fn delete_object(object_id: &str) -> Result<Element, String> {
+pub(crate) fn delete_object(object_id: &str) -> Result<Element, String> {
     let mut current = state();
     let index = current
         .objects

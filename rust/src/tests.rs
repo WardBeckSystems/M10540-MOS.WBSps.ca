@@ -382,6 +382,7 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
         .any(|(_, order)| order == "FROM-A-PAGE"));
 
     each_device_message_reaches_its_handler();
+    an_offer_outlives_a_restart();
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -471,6 +472,22 @@ fn each_device_message_reaches_its_handler() {
         told("<mosReqSearchableSchema/>")[0].name,
         "mosListSearchableSchema"
     );
+}
+
+/// Writes the settings file and reads it as a new start of the Tap does.
+fn an_offer_outlives_a_restart() {
+    let identifier = "019b7212-0000-7000-8000-00000000000a".to_string();
+    let object = Element::new("mosObj").with_text("objID", &identifier).with_text("objSlug", "Harbour");
+    {
+        let mut current = state();
+        current.objects.push(object.clone());
+        current.offers.insert(identifier.clone(), assets::Offer::Recording);
+        current.cue_player = Some(2);
+        current.save();
+    }
+    let started = load();
+    assert_eq!(started.offers, BTreeMap::from([(identifier, assets::Offer::Recording)]));
+    assert_eq!((started.objects.last(), started.cue_player), (Some(&object), Some(2)));
 }
 
 #[test]

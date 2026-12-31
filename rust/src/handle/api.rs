@@ -2,9 +2,9 @@
 //! What the API (Application Programming Interface) asks of MOS (Media Object Server protocol): the requests, the
 //! running orders, the controls, the statuses and the objects that the Tap makes from the fields of a POST.
 
-use super::device::delete_object;
 use super::newsroom::change_own_order;
-use super::{create_object, send_to, tell_newsroom_peers};
+use super::{create_object, delete_object, send_to, tell_newsroom_peers};
+use crate::assets::refuse_offered;
 use crate::message::{now_text, port_of, Message, Port};
 use crate::running::RunningOrder;
 use crate::xml::{self, Element};
@@ -386,6 +386,7 @@ pub fn make_object(value: &Value) -> Result<Value, String> {
         with_paths.with(crate::transfer::own_paths(&safe))
     };
     let object_id = fields.text_of("objID");
+    refuse_offered(&object_id)?;
     let exists = !object_id.is_empty()
         && state()
             .objects
@@ -398,6 +399,7 @@ pub fn make_object(value: &Value) -> Result<Value, String> {
 
 /// POST {"remove_object": objID}: deletes one of the Tap's objects and tells each NCS (status DELETED).
 pub fn remove_object(object_id: &str) -> Result<Value, String> {
+    refuse_offered(object_id)?;
     let object = delete_object(object_id)?;
     tell_newsroom_peers(object);
     Ok(json!({"deleted": object_id}))

@@ -19,6 +19,7 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 |---|---|
 | Links | The links in the Markdown of this repository |
 | `cargo test -p wbs-mos` | The XML reader, the encodings, the messages, the running order changes, and the Tap as a newsroom system against itself as a MOS device (TCP and WebSocket) |
+| `rust/tests/newsroom.rs`, in the same command | A recording in the rundown of a stand-in newsroom system: offered, cued and played, and that nothing plays before a person confirms it |
 | The XTM, headless, on NMOS → MOS and MOS 2 | The four M10540 modules |
 | `GET /api/mos`, `/api/mos/monitor`, `/api/mos/timeline` (only when the Tap answers) | The keys in the JSON file |
 
