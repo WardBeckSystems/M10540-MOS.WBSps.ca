@@ -383,6 +383,7 @@ fn the_tap_as_newsroom_drives_itself_as_a_mos_device() {
 
     each_device_message_reaches_its_handler();
     an_offer_outlives_a_restart();
+    a_device_changes_the_orders_of_the_newsroom();
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -488,6 +489,133 @@ fn an_offer_outlives_a_restart() {
     let started = load();
     assert_eq!(started.offers, BTreeMap::from([(identifier, assets::Offer::Recording)]));
     assert_eq!((started.objects.last(), started.cue_player), (Some(&object), Some(2)));
+}
+
+/// The two messages with which a MOS device changes a running order of the newsroom: mosItemReplace (profile 3) and
+/// roReqStoryAction (profile 7). Each is judged by its roAck, by the newsroom's order, and by the copy of the device
+/// that has the order, which must become the same.
+fn a_device_changes_the_orders_of_the_newsroom() {
+    let origin = handle::Origin {
+        port: Port::Upper,
+        address: "127.0.0.1".into(),
+    };
+    post_json(json!({"order": {"roID": "ASKED", "slug": "ASKED", "peer": "self", "stories": [
+        {"storyID": "A", "items": [{"itemID": "1", "objID": "OLD", "mosID": "tap.mos"}, {"itemID": "2", "objID": "KEPT", "mosID": "tap.mos"}]},
+        {"storyID": "B", "items": []}]}}))
+    .unwrap();
+    // "story:item=object,item=object" for each story, in order
+    let layout = |order: &crate::running::RunningOrder| {
+        order
+            .stories
+            .iter()
+            .map(|story| {
+                let items: Vec<String> = story
+                    .children_named("item")
+                    .map(|item| format!("{}={}", item.text_of("itemID"), item.text_of("objID")))
+                    .collect();
+                format!(
+                    "{}{}:{}",
+                    story.text_of("storyID"),
+                    story.text_of("storySlug"),
+                    items.join(",")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let on_newsroom = || layout(&state().newsroom_orders["ASKED"]);
+    let on_device = || {
+        state()
+            .device_orders
+            .get(&("tap.ncs".to_string(), "ASKED".to_string()))
+            .map(layout)
+    };
+    let both_hold = |wanted: &str, step: &str| {
+        assert_eq!(on_newsroom(), wanted, "{step} on the newsroom");
+        until(&format!("{step} on the device"), || {
+            on_device().as_deref() == Some(wanted)
+        });
+    };
+    both_hold("A:1=OLD,2=KEPT B:", "the order");
+
+    // messageIDs of their own, so none is taken for a retry
+    let mut message_id = 910_000;
+    let mut status_of = |xml_text: &str| {
+        message_id += 1;
+        let body = xml::parse(xml_text).unwrap();
+        let message = Message::new("tap.mos", "tap.ncs", Some(message_id), body);
+        let answers = handle::receive(&origin, &message);
+        assert_eq!(answers.len(), 1, "{xml_text}");
+        assert_eq!(answers[0].body.name, "roAck", "{xml_text}");
+        assert_eq!(answers[0].message_id, Some(message_id));
+        answers[0].body.text_of("roStatus")
+    };
+
+    // mosItemReplace: the item whole, its neighbour untouched
+    assert_eq!(
+        status_of("<mosItemReplace><roID>ASKED</roID><storyID>A</storyID><item><itemID>1</itemID><objID>NEW</objID><mosID>tap.mos</mosID></item></mosItemReplace>"),
+        "OK"
+    );
+    both_hold("A:1=NEW,2=KEPT B:", "mosItemReplace");
+
+    let action = |operation: &str, running_order: &str, story: &str, slug: &str| {
+        format!("<roReqStoryAction operation=\"{operation}\"><roStorySend><roID>{running_order}</roID><storyID>{story}</storyID>{slug}<storyBody><p>words of {operation}</p></storyBody></roStorySend></roReqStoryAction>")
+    };
+    // roReqStoryAction: each operation; UPDATE changes the fields of the story and leaves its items
+    for (operation, story, slug, wanted) in [
+        ("NEW", "C", "", "A:1=NEW,2=KEPT B: C:"),
+        (
+            "UPDATE",
+            "A",
+            "<storySlug>-lead</storySlug>",
+            "A-lead:1=NEW,2=KEPT B: C:",
+        ),
+        ("MOVE", "A", "", "B: C: A-lead:1=NEW,2=KEPT"),
+        ("DELETE", "B", "", "C: A-lead:1=NEW,2=KEPT"),
+    ] {
+        assert_eq!(
+            status_of(&action(operation, "ASKED", story, slug)),
+            "OK",
+            "{operation}"
+        );
+        both_hold(wanted, operation);
+    }
+    assert!(
+        state().newsroom_orders["ASKED"].bodies.contains_key("C"),
+        "the body of the new story is kept"
+    );
+
+    // what cannot be done is refused with the reason, and changes nothing
+    let before = on_newsroom();
+    for (message, reason) in [
+        (
+            "<mosItemReplace><roID>ASKED</roID><storyID>A</storyID></mosItemReplace>".to_string(),
+            "no item",
+        ),
+        (
+            "<mosItemReplace><roID>ASKED</roID><storyID>A</storyID><item><itemID>9</itemID></item></mosItemReplace>".to_string(),
+            "9",
+        ),
+        (
+            "<mosItemReplace><roID>NONE</roID><storyID>A</storyID><item><itemID>1</itemID></item></mosItemReplace>".to_string(),
+            "no running order NONE",
+        ),
+        (
+            "<roReqStoryAction operation=\"NEW\"/>".to_string(),
+            "no roStorySend",
+        ),
+        (action("SHUFFLE", "ASKED", "A", ""), "unknown operation"),
+        (action("UPDATE", "ASKED", "Z", ""), "no story Z"),
+        (action("NEW", "ASKED", "A", ""), "A"),
+        (action("DELETE", "NONE", "A", ""), "no running order NONE"),
+    ] {
+        let status = status_of(&message);
+        assert!(
+            status != "OK" && status.contains(reason),
+            "{message} gave {status}"
+        );
+    }
+    assert_eq!(on_newsroom(), before, "a refused message changes nothing");
 }
 
 #[test]
