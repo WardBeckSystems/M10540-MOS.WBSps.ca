@@ -381,7 +381,7 @@ The `POST /api/mos` bodies. Send one key in each body; `settings`, `peer` and `r
 
 | Body | Fields |
 |---|---|
-| `{"settings"}` | `mos_id`, `ncs_id` (max. 128 characters each) |
+| `{"settings"}` | `mos_id`, `ncs_id` (max. 128 characters each); `check_peer_address` (true or false, false as delivered): when true, a peer that was set by hand gets its waiting messages over a passive MOS 4.0 connection only from its own address. Leave it false for a peer behind address translation |
 | `{"peer"}` | `name`, `host`, `role` (`"ncs"` or `"mos"`), `id`, `lower`, `upper`, `query`, `websocket` (0: TCP), `heartbeat_seconds` (30; 0: none). `host` and `id` are necessary. |
 | `{"remove_peer"}` | the name of the peer |
 | `{"send"}` | `peer`, `xml` (a message body, or a whole `<mos>` message) |

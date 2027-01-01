@@ -630,3 +630,20 @@ fn a_caller_cannot_grow_a_kept_map_without_limit() {
     assert!(crate::handle::keep_at_most(&mut map, "first".to_string(), 3, 1), "a kept name can change");
     assert_eq!(map.into_iter().collect::<Vec<_>>(), vec![("first".to_string(), 3)]);
 }
+
+/// The address check of a passive connection: off as delivered; when on, a peer that was set by hand gets its waiting
+/// messages only from its own address, and a peer that was found or is not known is not checked.
+#[test]
+fn a_passive_connection_of_a_set_peer_comes_from_its_address_when_the_check_is_on() {
+    let set = Peer::from_json(&json!({"name": "air", "host": "192.0.2.10", "role": "mos", "id": "air.mos"})).unwrap();
+    let mut found = Peer::from_json(&json!({"name": "desk", "host": "192.0.2.20", "role": "ncs", "id": "desk.ncs"})).unwrap();
+    found.found = true;
+    let mut settings = Settings { mos_id: "tap.mos".into(), newsroom_id: "tap.ncs".into(), peers: vec![set, found], check_peer_address: false };
+    assert!(settings.passive_allowed(Role::Mos, "air.mos", "198.51.100.7"), "off as delivered: a peer behind address translation still connects");
+    settings.check_peer_address = true;
+    assert!(!settings.passive_allowed(Role::Mos, "air.mos", "198.51.100.7"), "another address does not get the messages of a set peer");
+    assert!(settings.passive_allowed(Role::Mos, "air.mos", "192.0.2.10"));
+    assert!(!settings.passive_allowed(Role::Mos, "air.mos", ""), "no address is no proof");
+    assert!(settings.passive_allowed(Role::Ncs, "desk.ncs", "198.51.100.7"), "a found peer has the address it called from");
+    assert!(settings.passive_allowed(Role::Mos, "new.mos", "198.51.100.7"), "a peer that is not known becomes a found one");
+}

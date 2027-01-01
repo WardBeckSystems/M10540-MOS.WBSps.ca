@@ -206,6 +206,28 @@ pub struct Settings {
     /// The Tap's NCS ID (as an NCS).
     pub newsroom_id: String,
     pub peers: Vec<Peer>,
+    /// A peer that was set by hand may take its waiting messages over a passive connection only from its own address.
+    /// Off as delivered: a peer behind address translation calls from another address.
+    pub check_peer_address: bool,
+}
+
+impl Settings {
+    /// Tells if a passive connection from `address` may carry the waiting messages of the peer with this role and ID.
+    ///
+    /// Why: with `check_peer_address` on, only the address of a peer that was set by hand gets its messages; a peer
+    /// that was found by its own call, or that is not known, is not checked (its address is the one it called from).
+    pub fn passive_allowed(&self, role: Role, identifier: &str, address: &str) -> bool {
+        if !self.check_peer_address {
+            return true;
+        }
+        let Some(peer) = self.peers.iter().find(|peer| peer.role == role && peer.id == identifier && !peer.found) else { return true };
+        let Ok(caller) = address.parse::<std::net::IpAddr>() else { return false };
+        if let Ok(set) = peer.host.parse::<std::net::IpAddr>() {
+            return set == caller;
+        }
+        // A peer that was set by its name: one of the addresses of that name.
+        std::net::ToSocketAddrs::to_socket_addrs(&(peer.host.as_str(), 0)).is_ok_and(|mut addresses| addresses.any(|resolved| resolved.ip() == caller))
+    }
 }
 
 /// One line of the monitor.
@@ -295,6 +317,7 @@ fn load() -> State {
                     .collect()
             })
             .unwrap_or_default(),
+        check_peer_address: saved["check_peer_address"].as_bool().unwrap_or(false),
     };
     let elements = |key: &str| -> Vec<Element> {
         saved[key]
@@ -364,6 +387,7 @@ impl State {
         let saved = json!({
             "mos_id": self.settings.mos_id,
             "ncs_id": self.settings.newsroom_id,
+            "check_peer_address": self.settings.check_peer_address,
             "peers": self.settings.peers.iter().filter(|peer| !peer.found).map(Peer::to_json).collect::<Vec<_>>(),
             "objects": self.objects.iter().map(Element::to_xml).collect::<Vec<_>>(),
             "offers": self.offers.iter().map(|(identifier, offer)| (identifier.clone(), offer.to_json())).collect::<Map<String, Value>>(),
@@ -611,7 +635,7 @@ pub fn status(query: &str) -> Value {
                                                    "air": order.air, "status": order.statuses.get("").map(|(word, _)| word.clone()), "changed": order.changed})
     };
     json!({
-        "settings": {"mos_id": current.settings.mos_id, "ncs_id": current.settings.newsroom_id},
+        "settings": {"mos_id": current.settings.mos_id, "ncs_id": current.settings.newsroom_id, "check_peer_address": current.settings.check_peer_address},
         "serving": link::serving().iter().map(|(what, served)| json!({"what": what, "serving": served})).collect::<Vec<_>>(),
         "ports": {"lower": listen_port(Port::Lower), "upper": listen_port(Port::Upper), "query": listen_port(Port::Query), "websocket": websocket_port()},
         "profiles": handle::PROFILES,
@@ -686,6 +710,11 @@ pub fn post(request: &Map<String, Value>) -> Result<Value, String> {
                     current.settings.newsroom_id = text.to_string()
                 }
             }
+        }
+        match &settings["check_peer_address"] {
+            Value::Null => {}
+            Value::Bool(wanted) => current.settings.check_peer_address = *wanted,
+            _ => return Err("check_peer_address: true or false".into()),
         }
         current.save();
     }
