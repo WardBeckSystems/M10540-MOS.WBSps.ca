@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mos"
-version = "26.12.30"
+version = "26.12.31"
 dependencies = [
  "serde_json",
  "tungstenite",
