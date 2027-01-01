@@ -838,6 +838,10 @@ fn accept_websocket_callers(listener: TcpListener, address_of: fn(&TcpStream) ->
                 } else {
                     (Role::Mos, mos_id)
                 };
+                if !settings.passive_allowed(role, &identifier, &address) {
+                    wbs_log::warn("MOS", &format!("WebSocket from {address}: passive for {identifier} refused, the peer is set at another address (check_peer_address)"));
+                    return;
+                }
                 let name = handle::peer_name(role, &identifier, &address);
                 let carried = queue(&name, port);
                 carried.attached.store(true, Ordering::SeqCst);
