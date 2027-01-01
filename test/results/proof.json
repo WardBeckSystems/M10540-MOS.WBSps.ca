@@ -6,89 +6,94 @@
    "unit": "api",
    "status": "skipped",
    "why": "--no-api",
-   "date": "2026-12-28T10:06:18Z",
-   "fingerprint": "10b9b6b85ae5272d7ebf7e5a6b48656061c176f2886b8dc10f49a22c4220abe2",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "175cd6595657c3636b70a7d5dcbc095f7776b6d1",
+   "date": "2026-12-31T23:28:24Z",
+   "fingerprint": "fe828589df4521360d311bedbe19c3addff4246c6f847ce467c3f78eb5fe5e73",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "66b252ef09ae9b9b6fd4a1e9845c505ef1cff199",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "0ef7d04e0096"
+   "dependencies": "7d342f5f3177"
   },
   "checks": {
    "format": 1,
    "unit": "checks",
    "status": "skipped",
    "why": "none listed",
-   "date": "2026-12-28T10:06:18Z",
-   "fingerprint": "10b9b6b85ae5272d7ebf7e5a6b48656061c176f2886b8dc10f49a22c4220abe2",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "175cd6595657c3636b70a7d5dcbc095f7776b6d1",
+   "date": "2026-12-31T23:45:49Z",
+   "fingerprint": "fe828589df4521360d311bedbe19c3addff4246c6f847ce467c3f78eb5fe5e73",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "66b252ef09ae9b9b6fd4a1e9845c505ef1cff199",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "0ef7d04e0096"
+   "dependencies": "7d342f5f3177"
   },
   "golden": {
    "format": 1,
    "unit": "golden",
    "status": "skipped",
    "why": "discovery-mos: no test/golden/discovery-mos.json (write it with --bless)",
-   "date": "2026-12-28T10:06:18Z",
-   "fingerprint": "10b9b6b85ae5272d7ebf7e5a6b48656061c176f2886b8dc10f49a22c4220abe2",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "175cd6595657c3636b70a7d5dcbc095f7776b6d1",
+   "date": "2026-12-31T23:45:49Z",
+   "fingerprint": "fe828589df4521360d311bedbe19c3addff4246c6f847ce467c3f78eb5fe5e73",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "66b252ef09ae9b9b6fd4a1e9845c505ef1cff199",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "0ef7d04e0096"
+   "dependencies": "7d342f5f3177"
   },
   "links": {
    "format": 1,
    "unit": "links",
    "status": "pass",
-   "why": "4 pages, 14 links, external skipped",
-   "date": "2026-12-28T10:06:18Z",
-   "fingerprint": "10b9b6b85ae5272d7ebf7e5a6b48656061c176f2886b8dc10f49a22c4220abe2",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "175cd6595657c3636b70a7d5dcbc095f7776b6d1",
+   "why": "5 pages (built-in check: relative paths; no anchors, no outside hosts)",
+   "date": "2026-12-31T23:45:49Z",
+   "fingerprint": "fe828589df4521360d311bedbe19c3addff4246c6f847ce467c3f78eb5fe5e73",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "66b252ef09ae9b9b6fd4a1e9845c505ef1cff199",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "0ef7d04e0096"
+   "dependencies": "7d342f5f3177"
   },
   "rust": {
    "format": 1,
    "unit": "rust",
    "status": "skipped",
    "why": "--no-rust",
-   "date": "2026-12-28T10:06:18Z",
-   "fingerprint": "10b9b6b85ae5272d7ebf7e5a6b48656061c176f2886b8dc10f49a22c4220abe2",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "175cd6595657c3636b70a7d5dcbc095f7776b6d1",
+   "date": "2026-12-31T23:28:24Z",
+   "fingerprint": "fe828589df4521360d311bedbe19c3addff4246c6f847ce467c3f78eb5fe5e73",
+   "shellCommit": "882f8b48904169ebe51fdf0a8711e92c3fc41209",
+   "moduleCommit": "66b252ef09ae9b9b6fd4a1e9845c505ef1cff199",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "0ef7d04e0096"
+   "dependencies": "7d342f5f3177"
   }
  },
  "sets": {
-  "0ef7d04e0096": [
+  "7d342f5f3177": [
+   "SUB MODULE - MOS.WBSps.ca/.github/complexity-baseline.json",
+   "SUB MODULE - MOS.WBSps.ca/.github/workflows/complexity.yml",
    "SUB MODULE - MOS.WBSps.ca/.github/workflows/test.yml",
+   "SUB MODULE - MOS.WBSps.ca/BLOCKS.md",
    "SUB MODULE - MOS.WBSps.ca/LICENSE",
    "SUB MODULE - MOS.WBSps.ca/NOTICE",
    "SUB MODULE - MOS.WBSps.ca/README.md",
    "SUB MODULE - MOS.WBSps.ca/TEST.md",
+   "SUB MODULE - MOS.WBSps.ca/blocks.json",
+   "SUB MODULE - MOS.WBSps.ca/manual.json",
    "SUB MODULE - MOS.WBSps.ca/midi/README.md",
    "SUB MODULE - MOS.WBSps.ca/midi/profile.json",
    "SUB MODULE - MOS.WBSps.ca/module-interface.json",
@@ -97,6 +102,15 @@
    "SUB MODULE - MOS.WBSps.ca/rust/Cargo.lock",
    "SUB MODULE - MOS.WBSps.ca/rust/Cargo.toml",
    "SUB MODULE - MOS.WBSps.ca/rust/build.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/src/assets/clip.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/src/assets/cueing.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/src/assets/holding.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/src/assets/library.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/src/assets/lines.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/src/assets/mod.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/src/assets/offers.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/src/assets/player.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/src/body.rs",
    "SUB MODULE - MOS.WBSps.ca/rust/src/handle/api.rs",
    "SUB MODULE - MOS.WBSps.ca/rust/src/handle/device.rs",
    "SUB MODULE - MOS.WBSps.ca/rust/src/handle/device/objects.rs",
@@ -113,6 +127,8 @@
    "SUB MODULE - MOS.WBSps.ca/rust/src/transfer.rs",
    "SUB MODULE - MOS.WBSps.ca/rust/src/wire.rs",
    "SUB MODULE - MOS.WBSps.ca/rust/src/xml.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/tests/newsroom.rs",
+   "SUB MODULE - MOS.WBSps.ca/rust/tests/stand_in/mod.rs",
    "SUB MODULE - MOS.WBSps.ca/test/module-test.json",
    "SUB MODULE - MOS.WBSps.ca/test/run.mjs",
    "SUB MODULE - MOS.WBSps.ca/web/index.ts",
